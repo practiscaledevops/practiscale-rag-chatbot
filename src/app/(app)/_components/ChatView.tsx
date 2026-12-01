@@ -1,4 +1,7 @@
 "use client";
+import {isHistoricalAudit} from '@/lib/historical-audit';
+import {HistoricalAuditDialog} from './HistoricalAuditDialog';
+
 
 import { AnswerProgress } from "@/components/AnswerProgress";
 import { useChat, type Message } from "@ai-sdk/react";
@@ -972,6 +975,7 @@ export function ChatView({
   // end-of-turn save; each writes the full list it was handed. A failed save is
   // shown (never swallowed); the next save retries with the full list.
   const [saveError, setSaveError] = useState<string | null>(null);
+  const [historicalRequest,setHistoricalRequest]=useState<string|null>(null);
   // A deep audit that couldn't start while an answer was streaming.
   const [auditError, setAuditError] = useState<string | null>(null);
   const saveChainRef = useRef<Promise<void>>(Promise.resolve());
@@ -1241,6 +1245,7 @@ export function ChatView({
     const t = input.trim().toLowerCase();
     // An audit phrase starts a background job only for users with
     // "jobs.deep_audit"; anyone else's message is sent as a normal chat turn.
+    if(canDeepAudit&&hasText&&isHistoricalAudit(input.trim())){setHistoricalRequest(input.trim());return;}
     const isDeepAudit =
       canDeepAudit &&
       hasText &&
@@ -2095,6 +2100,7 @@ export function ChatView({
 
   return (
     <div className="flex h-full flex-col bg-background">
+      {historicalRequest&&<HistoricalAuditDialog query={historicalRequest} timeZone={effectiveTimeZone(readPrefs())} onClose={()=>setHistoricalRequest(null)} onStarted={job=>{setAudits(prev=>[{id:job.id,title:job.title,startedAt:Date.now()},...prev]);setHistoricalRequest(null);setInput('');}}/>}
       {isCeoMode && <CeoMemoryModal open={memoryOpen} onClose={() => setMemoryOpen(false)} />}
       <ApprovalSubmitModal
         open={!!approvalFor}

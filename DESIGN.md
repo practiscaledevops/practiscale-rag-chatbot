@@ -86,3 +86,5 @@ For scoped reports, show the team or audience, dates, and data source together a
 During a reply, Stop & edit puts the active prompt in the composer. Focus moves to the text. Resend replaces the interrupted turn and reuses its attachments. Cancel restores the draft that was in the composer, and queued turns stay paused after stopping.
 
 Learning suggestions may appear under the answer that prompted them while another turn is in progress. A completed answer releases the composer even when the suggestion is pending. Saving a suggestion still requires confirmation.
+
+Historical analysis uses the existing audit card. Preview the complete authorized inventory before asking for an explicit total model-spend cap. Starting is a deliberate action; never infer a spending limit from the query. Preserve the request on cancel or failure. Completed and partial reports show their coverage, all eight expandable sections, and a complete evidence download. A partial run uses warning styling and must not imply complete transcript analysis.

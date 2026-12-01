@@ -4,6 +4,7 @@
 // screen while the agents run. Polls /api/jobs/[id] until the job finishes,
 // then renders the aggregated report summary.
 
+import {HistoricalReport} from './HistoricalReport';
 import { useEffect, useRef, useState } from "react";
 import { Loader2, CheckCircle2, AlertTriangle, CircleDashed, Bot, X } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -24,7 +25,7 @@ interface Progress {
 
 interface Consultant { name: string; calls: number; avgScore: number | null }
 
-const DONE = new Set(["completed", "partial", "failed"]);
+const DONE = new Set(["completed", "partial", "failed", "canceled"]);
 
 export function JobProgress({ jobId, title, onDismiss }: { jobId: string; title: string; onDismiss?: () => void }) {
   const [p, setP] = useState<Progress | null>(null);
@@ -39,10 +40,13 @@ export function JobProgress({ jobId, title, onDismiss }: { jobId: string; title:
         const res = await fetch(`/api/jobs/${jobId}`);
         const json = (await res.json().catch(() => ({}))) as Progress & { error?: string };
         if (!res.ok) {
+          if(stopped.current)return;
           setError(json.error ?? "Progress unavailable.");
+          if(![401,403,404].includes(res.status))timer=setTimeout(poll,5000);
           return;
         }
-        setP(json);
+        if(stopped.current)return;
+        setError(null);setP(json);
         if (DONE.has(json.job.status)) return; // finished — stop polling
       } catch {
         /* transient — keep polling */
@@ -61,7 +65,7 @@ export function JobProgress({ jobId, title, onDismiss }: { jobId: string; title:
   const done = (job?.completed_tasks ?? 0) + (job?.failed_tasks ?? 0);
   const pct = total > 0 ? Math.round((done / total) * 100) : 0;
   const finished = job ? DONE.has(job.status) : false;
-  const result = (job?.result ?? null) as { totalCalls?: number; consultants?: Consultant[] } | null;
+  const result = (job?.result ?? null) as { totalCalls?: number; consultants?: Consultant[];reports?:Record<string,unknown[]>;coverage?:{complete:boolean;analyzedCalls:number;snapshotCalls:number} } | null;
 
   return (
     <div className="rounded-xl border border-border bg-surface p-4">
@@ -73,7 +77,7 @@ export function JobProgress({ jobId, title, onDismiss }: { jobId: string; title:
           )}
         >
           {finished ? (
-            job?.status === "failed" ? <AlertTriangle size={14} /> : <CheckCircle2 size={14} />
+            (job?.status === "failed"||job?.status === "partial"||job?.status === "canceled") ? <AlertTriangle size={14} /> : <CheckCircle2 size={14} />
           ) : (
             <Bot size={14} />
           )}
@@ -86,7 +90,7 @@ export function JobProgress({ jobId, title, onDismiss }: { jobId: string; title:
               : !job
                 ? "Starting…"
                 : finished
-                  ? `Done — ${result?.totalCalls ?? "?"} calls analysed across ${result?.consultants?.length ?? "?"} consultants`
+                  ? result?.coverage?`${job.status==='completed'?'Completed':'Partial'} — ${result.coverage.analyzedCalls} of ${result.coverage.snapshotCalls} calls fully analyzed`:`Done — ${result?.totalCalls ?? "?"} calls analysed across ${result?.consultants?.length ?? "?"} consultants`
                   : `Agents working — ${done} of ${total} batches done`}
           </p>
         </div>
@@ -134,6 +138,7 @@ export function JobProgress({ jobId, title, onDismiss }: { jobId: string; title:
         </ul>
       )}
 
+      {finished&&result?.reports&&<HistoricalReport result={result} jobId={jobId}/>}
       {/* Report summary when finished */}
       {finished && result?.consultants && result.consultants.length > 0 && (
         <div className="mt-3 overflow-hidden rounded-xl border border-border">

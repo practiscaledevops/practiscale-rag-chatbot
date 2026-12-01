@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { brainChat, brainCompact, brainStartAudit } from "@/lib/brain";
+import { brainChat, brainCompact, brainStartAudit, brainJobProgress } from "@/lib/brain";
 
 // lib/brain: the asking user's IANA zone travels as body.timeZone on chat,
 // deep-audit and compaction requests, so the Brain resolves "today's calls" in
@@ -21,6 +21,12 @@ const sentBody = (fn: ReturnType<typeof stubFetch>, call = 0) =>
   JSON.parse(String(fn.mock.calls[call][1]?.body)) as Record<string, unknown>;
 
 const messages = [{ role: "user" as const, content: "List all today's calls" }];
+
+it('forwards the verified session on protected saved audit progress reads',async()=>{
+  const fn=stubFetch(()=>json({job:{id:'saved',status:'running'},tasks:[]}));
+  await brainJobProgress('saved','verified-user-session');
+  expect(new Headers(fn.mock.calls[0][1]?.headers).get('x-chatbot-user-token')).toBe('verified-user-session');
+});
 
 describe("brainChat timeZone", () => {
   const chat = (timeZone?: string) =>

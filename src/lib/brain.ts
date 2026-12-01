@@ -337,9 +337,9 @@ export async function brainStartAudit(
 }
 
 /** Poll a job's progress (scoped key, server-side). */
-export async function brainJobProgress(id: string): Promise<JobProgress> {
+export async function brainJobProgress(id: string,token?:string): Promise<JobProgress> {
   const res = await fetch(`${BRAIN_URL}/api/v1/jobs/${encodeURIComponent(id)}`, {
-    headers: authHeaders(),
+    headers: {...authHeaders(),...(token?{'x-chatbot-user-token':token}:{})},
     signal: AbortSignal.timeout(30_000),
   });
   const json = (await res.json().catch(() => ({}))) as JobProgress & { error?: string };
@@ -816,4 +816,12 @@ export async function brainRetrieveDebug(
     confidence: json.confidence ?? null,
     results,
   };
+}
+
+export async function brainHistoricalAudit(query:string,options:{action:'preview'|'start';maxBudgetUsd?:number;requestId?:string},token:string,timeZone?:string){
+ const response=await fetch(BRAIN_URL+'/api/v1/jobs',{method:'POST',headers:{...authHeaders(),'x-chatbot-user-token':token},body:JSON.stringify({query,...options,...timeZoneField(timeZone)}),signal:AbortSignal.timeout(110000)});
+ const data=await response.json();if(!response.ok)throw new BrainRequestError(response.status,data.error??'Could not plan historical audit');return data;
+}
+export async function brainAuditDownload(id:string,token:string){
+ return fetch(BRAIN_URL+'/api/v1/jobs/'+encodeURIComponent(id)+'?download=json',{headers:{...authHeaders(),'x-chatbot-user-token':token},signal:AbortSignal.timeout(110000)});
 }

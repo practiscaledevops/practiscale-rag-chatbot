@@ -1,0 +1,1 @@
+export function isHistoricalAudit(q:string){return /\b(analy[sz]e|analysis|investigat\w*|audit|classif\w*)\b/i.test(q)&&/\b(calls?|transcripts?|sales history)\b/i.test(q)&&/\b(all available|every (?:eligible |non-closed |available )?call|entire (?:available )?(?:database|sales history)|not (?:just |only )a sample|in batches)\b/i.test(q);}

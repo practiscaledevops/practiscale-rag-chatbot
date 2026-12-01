@@ -1,3 +1,5 @@
+import {isHistoricalAudit} from '@/lib/historical-audit';
+import {createSupabaseServerClient} from '@/lib/supabase-server';
 // POST /api/jobs — start a deep-audit background job (proxies to the Brain with
 // the scoped key). The chat screen then shows its live progress. Auth'd to the
 // signed-in user holding the "jobs.deep_audit" capability (else 403); demo
@@ -13,7 +15,7 @@
 import { z } from "zod";
 import { getSessionProfile } from "@/lib/admin";
 import { accessFromProfile, hasCapability } from "@/lib/access";
-import { brainStartAudit, BrainRequestError } from "@/lib/brain";
+import { brainStartAudit, brainHistoricalAudit, BrainRequestError } from "@/lib/brain";
 import { rateLimit } from "@/lib/ratelimit";
 import { isDemo } from "@/lib/demo/mode";
 import { isoOrUndefined } from "@/lib/message-times";
@@ -31,7 +33,10 @@ const MAX_HISTORY_CHARS = 4000;
 // Authenticated-but-untrusted body: bounded so a client can't forward an
 // unbounded payload to the Brain on the scoped key. Unknown fields are stripped.
 const jobBodySchema = z.object({
-  query: z.string().trim().min(1).max(8000),
+  action:z.enum(['preview','start']).default('preview'),
+  maxBudgetUsd:z.number().positive().max(1000).optional(),
+  requestId:z.string().uuid().optional(),
+  query: z.string().trim().min(1).max(24000),
   history: z
     .array(
       z.object({
@@ -72,7 +77,7 @@ export async function POST(req: Request) {
   if (!parsed.success) {
     return Response.json(
       {
-        error: `Invalid request: the query must be under 8,000 characters and history at most ${MAX_HISTORY} messages of up to ${MAX_HISTORY_CHARS.toLocaleString("en-US")} characters each.`,
+        error: `Invalid request: the query must be under 24,000 characters and history at most ${MAX_HISTORY} messages of up to ${MAX_HISTORY_CHARS.toLocaleString("en-US")} characters each.`,
       },
       { status: 400 }
     );
@@ -83,6 +88,12 @@ export async function POST(req: Request) {
   const { query, timeZone } = parsed.data;
 
   try {
+    if(isHistoricalAudit(query)){
+     if(!hasCapability(accessFromProfile(profile),'data.transcript'))return Response.json({error:'Transcript access is required for historical analysis.'},{status:403});
+     const sb=await createSupabaseServerClient();const session=await sb.auth.getSession();const token=session.data.session?.access_token;
+     if(!token)return Response.json({error:'Sign in again to authorize historical records.'},{status:401});
+     return Response.json(await brainHistoricalAudit(query,{action:parsed.data.action,maxBudgetUsd:parsed.data.maxBudgetUsd,requestId:parsed.data.requestId},token,timeZone));
+    }
     // The zone is passed only when there is one (else the Brain's default applies).
     const job = timeZone ? await brainStartAudit(query, history, timeZone) : await brainStartAudit(query, history);
     return Response.json({ job }, { status: 201 });

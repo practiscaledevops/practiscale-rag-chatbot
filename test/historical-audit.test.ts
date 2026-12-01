@@ -1,0 +1,16 @@
+import {it,expect,vi,beforeEach} from 'vitest';
+import {createElement} from 'react';
+import {renderToStaticMarkup} from 'react-dom/server';
+import {isHistoricalAudit} from '@/lib/historical-audit';
+import {HistoricalReport} from '@/app/(app)/_components/HistoricalReport';
+it('routes the supplied exhaustive prompt while keeping ordinary coaching unchanged',()=>{expect(isHistoricalAudit('Analyze ALL available historical sales data. Include all calls and transcripts. Process in batches.')).toBe(true);expect(isHistoricalAudit('Coach Kate using this call')).toBe(false);});
+it('renders A–H, full evidence download and partial coverage without a false completion label',()=>{const r={reports:Object.fromEntries('ABCDEFGH'.split('').map(k=>[k,[]])),coverage:{complete:false,analyzedCalls:5,snapshotCalls:2501,missingTranscripts:['m'],partialCallIds:['p'],failedCallIds:[]}};const html=renderToStaticMarkup(createElement(HistoricalReport,{result:r,jobId:'job'}));expect(html).toContain('Partial analysis');expect(html).toContain('5 of 2501');for(const letter of 'ABCDEFGH')expect(html).toContain('Report '+letter+':');expect(html).toContain('/api/jobs/job?download=json');});
+const m=vi.hoisted(()=>({profile:vi.fn(),historical:vi.fn(),legacy:vi.fn(),cap:vi.fn()}));
+vi.mock('@/lib/admin',()=>({getSessionProfile:m.profile}));vi.mock('@/lib/access',()=>({accessFromProfile:(p:any)=>p,hasCapability:m.cap}));
+vi.mock('@/lib/brain',()=>({brainHistoricalAudit:m.historical,brainStartAudit:m.legacy,BrainRequestError:class extends Error{status=500}}));vi.mock('@/lib/ratelimit',()=>({rateLimit:()=>null}));vi.mock('@/lib/demo/mode',()=>({isDemo:()=>false}));vi.mock('@/lib/supabase-server',()=>({createSupabaseServerClient:async()=>({auth:{getSession:async()=>({data:{session:{access_token:'verified-session'}}})}})}));
+import {POST} from '@/app/api/jobs/route';
+const req=(over:Record<string,unknown>={})=>new Request('http://localhost/api/jobs',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({query:'Analyze all available historical sales calls in batches.',...over})});
+beforeEach(()=>{vi.clearAllMocks();m.profile.mockResolvedValue({userId:'ceo'});m.cap.mockReturnValue(true);m.historical.mockResolvedValue({preview:{calls:2501}});});
+it('forwards the actual session and safe preview without starting the legacy paid audit',async()=>{expect((await POST(req())).status).toBe(200);expect(m.historical.mock.calls[0][1]).toMatchObject({action:'preview'});expect(m.historical.mock.calls[0][2]).toBe('verified-session');expect(m.legacy).not.toHaveBeenCalled();});
+it('forwards an explicit total budget and stable request ID',async()=>{await POST(req({action:'start',maxBudgetUsd:5,requestId:'b67c0cf0-1530-4a16-bef1-b945bf3fc402'}));expect(m.historical.mock.calls[0][1]).toMatchObject({action:'start',maxBudgetUsd:5,requestId:'b67c0cf0-1530-4a16-bef1-b945bf3fc402'});});
+it('denies callers without audit capability',async()=>{m.cap.mockReturnValue(false);expect((await POST(req())).status).toBe(403);expect(m.historical).not.toHaveBeenCalled();});
