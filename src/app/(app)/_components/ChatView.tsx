@@ -653,12 +653,13 @@ export function ChatView({
   const [activeConversationId, setActiveConversationId] = useState<string | null>(conversationId);
   // Deep-audit background jobs launched from this thread; each renders a live
   // progress card. Persisted in localStorage so the cards SURVIVE navigation
-  // (the job runs server-side regardless); pruned after 3 hours.
+  // (the job runs server-side regardless); retained for 30 days so a historical
+  // analysis remains accessible across multi-day processing and reloads.
   const [audits, setAudits] = useState<{ id: string; title: string; startedAt: number }[]>(() => {
     if (typeof window === "undefined") return [];
     try {
       const raw = JSON.parse(localStorage.getItem("practiscale:audits") || "[]") as { id: string; title: string; startedAt: number }[];
-      return raw.filter((a) => a && a.id && Date.now() - (a.startedAt ?? 0) < 3 * 60 * 60 * 1000);
+      return raw.filter((a) => a && a.id && Date.now() - (a.startedAt ?? 0) < 30 * 24 * 60 * 60 * 1000);
     } catch {
       return [];
     }
