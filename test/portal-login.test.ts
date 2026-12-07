@@ -240,14 +240,31 @@ describe("CEO Portal receiver", () => {
     await refused();
     expect(admin.generateLink).not.toHaveBeenCalled();
   });
-  it("preserves another signed-in account without minting or replacing a session", async () => {
-    auth.getUser
-      .mockReset()
-      .mockResolvedValue({ data: { user: { id: OTHER } }, error: null });
-    await refused();
-    expect(admin.generateLink).not.toHaveBeenCalled();
-    expect(auth.verifyOtp).not.toHaveBeenCalled();
+  it("switches another signed-in account to the verified linked account", async () => {
+    auth.getUser.mockReset()
+      .mockResolvedValueOnce({ data: { user: { id: OTHER } }, error: null })
+      .mockResolvedValue({ data: { user: account }, error: null });
+    const res = await callback(request());
+    expect(res.headers.get("location")).toBe("https://brain.example.invalid/");
+    expect(admin.generateLink).toHaveBeenCalledOnce();
+    expect(res.cookies.get("sb-test-auth-token")?.value).toBe("native-session");
   });
+  it.each(["token", "verification", "profile", "assurance"])(
+    "preserves the previous browser session when switching fails at %s", async (phase) => {
+      auth.getUser.mockReset()
+        .mockResolvedValueOnce({ data: { user: { id: OTHER } }, error: null })
+        .mockResolvedValue({ data: { user: account }, error: null });
+      if (phase === "token") admin.generateLink.mockResolvedValue({ data: null, error: new Error("failed") });
+      if (phase === "verification") auth.verifyOtp.mockImplementation(async () => {
+        setAll([{ name: "sb-test-auth-token", value: "uncommitted", options: {} }]);
+        return { data: { user: null }, error: new Error("failed") };
+      });
+      if (phase === "profile") profile.mockResolvedValueOnce({ data: { id: ID, role: "super_admin", is_active: true }, error: null })
+        .mockResolvedValue({ data: null, error: null });
+      if (phase === "assurance") auth.mfa.getAuthenticatorAssuranceLevel.mockResolvedValue({ data: null, error: new Error("failed") });
+      await refused();
+    },
+  );
   it("does not replace a session whose verification failed", async () => {
     auth.getUser
       .mockReset()

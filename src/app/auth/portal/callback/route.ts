@@ -95,7 +95,7 @@ export async function GET(request: NextRequest) {
     if (!(await activeProfile())) return fail("not_authorised");
 
     // SameSite=Lax native cookies arrive on this top-level callback. Read the
-    // verified existing identity before minting anything; never switch accounts.
+    // verified existing identity before replacing it with the linked account.
     const jar = new Map(
       request.cookies.getAll().map(({ name, value }) => [name, value]),
     );
@@ -126,9 +126,8 @@ export async function GET(request: NextRequest) {
     const current = await supabase.auth.getUser();
     if (current.error && current.error.name !== "AuthSessionMissingError")
       return fail("session_unavailable");
-    if (current.data?.user && current.data.user.id !== targetId)
-      return fail("session_mismatch");
-    if (!current.data?.user) {
+    const accountSwitched = Boolean(current.data?.user && current.data.user.id !== targetId);
+    if (current.data?.user?.id !== targetId) {
       // No email is sent. The hash stays server-side and must name the same UUID.
       const link = await service.auth.admin.generateLink({
         type: "magiclink",
@@ -175,6 +174,7 @@ export async function GET(request: NextRequest) {
       response.cookies.set(name, value, options);
     safeLog(needsMfa ? "callback.mfa_required" : "callback.signed_in", {
       request_id: redeemed.requestId,
+      account_switched: accountSwitched,
     });
     return finish(response);
   } catch {

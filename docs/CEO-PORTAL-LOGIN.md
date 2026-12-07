@@ -41,7 +41,7 @@ new account invitations. The Supabase invite template uses
 - The exact allowlisted user must exist in Auth, have a confirmed email, not be
   banned, and have an active `admin` or `super_admin` profile. Lookup failures
   refuse login. The profile is rechecked before session cookies are committed.
-- A verified session for another account is preserved and refused. The same
+- A verified launch switches another session to the linked account; failed replacement preserves the browser session. The same
   account's existing session is reused, including its AAL2 assurance level.
 - For a fresh session, `auth.admin.generateLink` returns a token hash without
   sending email. Its user ID must match the verified target, and `verifyOtp`
