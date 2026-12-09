@@ -5,6 +5,7 @@
 // then renders the aggregated report summary.
 
 import {HistoricalReport} from './HistoricalReport';
+import {Markdown} from './Markdown';
 import { useEffect, useRef, useState } from "react";
 import { Loader2, CheckCircle2, AlertTriangle, CircleDashed, Bot, X } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -27,7 +28,7 @@ interface Consultant { name: string; calls: number; avgScore: number | null }
 
 const DONE = new Set(["completed", "partial", "failed", "canceled"]);
 
-export function JobProgress({ jobId, title, onDismiss }: { jobId: string; title: string; onDismiss?: () => void }) {
+export function JobProgress({ jobId, title, onDismiss,onUseResult }: { jobId: string; title: string; onDismiss?: () => void;onUseResult?:(request:string,answer:string,jobId:string)=>void }) {
   const [p, setP] = useState<Progress | null>(null);
   const [error, setError] = useState<string | null>(null);
   const stopped = useRef(false);
@@ -65,7 +66,7 @@ export function JobProgress({ jobId, title, onDismiss }: { jobId: string; title:
   const done = (job?.completed_tasks ?? 0) + (job?.failed_tasks ?? 0);
   const pct = total > 0 ? Math.round((done / total) * 100) : 0;
   const finished = job ? DONE.has(job.status) : false;
-  const result = (job?.result ?? null) as { totalCalls?: number; consultants?: Consultant[];reports?:Record<string,unknown[]>;coverage?:{complete:boolean;analyzedCalls:number;snapshotCalls:number} } | null;
+  const result = (job?.result ?? null) as { request?:string;deliverable?:string;deliverableError?:string;selectionLimitation?:string;totalCalls?: number; consultants?: Consultant[];reports?:Record<string,unknown[]>;coverage?:{complete:boolean;analyzedCalls:number;snapshotCalls:number} } | null;
 
   return (
     <div className="rounded-xl border border-border bg-surface p-4">
@@ -138,6 +139,10 @@ export function JobProgress({ jobId, title, onDismiss }: { jobId: string; title:
         </ul>
       )}
 
+      {finished&&result?.selectionLimitation&&<p className="mt-3 text-sm text-muted-foreground">{result.selectionLimitation}</p>}
+      {finished&&result?.deliverable&&<div className="mt-4"><Markdown content={result.deliverable}/></div>}
+      {finished&&result?.deliverable&&onUseResult&&<button type="button" className="mt-3 rounded-lg border border-border px-3 py-2 text-sm" onClick={()=>onUseResult(result.request??title,result.deliverable!,jobId)}>Continue with this result in chat</button>}
+      {finished&&result?.deliverableError&&<p role="alert" className="mt-3 text-sm text-danger">{result.deliverableError}</p>}
       {finished&&result?.reports&&<HistoricalReport result={result} jobId={jobId}/>}
       {/* Report summary when finished */}
       {finished && result?.consultants && result.consultants.length > 0 && (

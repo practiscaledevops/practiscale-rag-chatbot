@@ -1,4 +1,4 @@
-import {isHistoricalAudit} from '@/lib/historical-audit';
+import {isHistoricalAudit,isCallResearchJob} from '@/lib/historical-audit';
 import {createSupabaseServerClient} from '@/lib/supabase-server';
 // POST /api/jobs — start a deep-audit background job (proxies to the Brain with
 // the scoped key). The chat screen then shows its live progress. Auth'd to the
@@ -88,7 +88,7 @@ export async function POST(req: Request) {
   const { query, timeZone } = parsed.data;
 
   try {
-    if(isHistoricalAudit(query)){
+    if(isHistoricalAudit(query)||isCallResearchJob(query)){
      if(!hasCapability(accessFromProfile(profile),'data.transcript'))return Response.json({error:'Transcript access is required for historical analysis.'},{status:403});
      const sb=await createSupabaseServerClient();const session=await sb.auth.getSession();const token=session.data.session?.access_token;
      if(!token)return Response.json({error:'Sign in again to authorize historical records.'},{status:401});

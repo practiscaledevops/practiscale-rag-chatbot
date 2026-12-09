@@ -744,6 +744,7 @@ export function ChatView({
   const composerValue = promptEdit?.text ?? input;
   const busy = status === "submitted" || status === "streaming";
   const reportFailure = !busy && (data ?? []).some(e => e && typeof e === "object" && "type" in e && e.type === "report_error");
+  const researchOffer = [...(data ?? [])].reverse().find(e => e && typeof e === "object" && "type" in e && e.type === "research_job_offer") as {query?:string}|undefined;
   const lastUserMessage = [...messages].reverse().find((message) => message.role === "user");
   const lastReportQuestion = lastUserMessage?.content ?? "";
   const canRefreshAppointments = canRefreshHourlyAppointments(lastReportQuestion);
@@ -2103,6 +2104,7 @@ export function ChatView({
   return (
     <div className="flex h-full flex-col bg-background">
       {historicalRequest&&<HistoricalAuditDialog query={historicalRequest} timeZone={effectiveTimeZone(readPrefs())} onClose={()=>setHistoricalRequest(null)} onStarted={job=>{setAudits(prev=>[{id:job.id,title:job.title,startedAt:Date.now()},...prev]);setHistoricalRequest(null);setInput('');}}/>}
+      {!busy&&canDeepAudit&&researchOffer?.query&&<button type="button" onClick={()=>setHistoricalRequest(researchOffer.query!)} className="mx-auto my-3 block rounded-xl border border-border bg-accent-soft px-4 py-3 text-sm">Open saved analysis and writing workflow</button>}
       {isCeoMode && <CeoMemoryModal open={memoryOpen} onClose={() => setMemoryOpen(false)} />}
       <ApprovalSubmitModal
         open={!!approvalFor}
@@ -2216,6 +2218,10 @@ export function ChatView({
                         key={a.id}
                         jobId={a.id}
                         title={a.title}
+                        onUseResult={(request,answer,jobId)=>{
+                          const next:Message[]=[...messagesRef.current,{id:crypto.randomUUID(),role:'user',content:request},{id:crypto.randomUUID(),role:'assistant',content:answer+'\n\n[Completed research job: '+jobId+']'}];
+                          setMessages(next);void persistMessages(next);focusComposer();
+                        }}
                         onDismiss={() => setAudits((prev) => prev.filter((x) => x.id !== a.id))}
                       />
                     ))}
