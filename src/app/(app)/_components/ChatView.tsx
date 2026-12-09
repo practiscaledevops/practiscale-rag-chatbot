@@ -979,6 +979,15 @@ export function ChatView({
   // shown (never swallowed); the next save retries with the full list.
   const [saveError, setSaveError] = useState<string | null>(null);
   const [historicalRequest,setHistoricalRequest]=useState<string|null>(null);
+  const openedResearchOffer = useRef<string | null>(null);
+  const researchMessageId = messages.at(-1)?.role === "assistant" ? messages.at(-1)?.id : null;
+  useEffect(() => {
+    if (busy || !canDeepAudit || !researchOffer?.query || !researchMessageId || generationReceipt?.mode !== "background workflow") return;
+    const offerId = chatId + ":" + researchMessageId;
+    if (openedResearchOffer.current === offerId) return;
+    openedResearchOffer.current = offerId;
+    setHistoricalRequest(researchOffer.query);
+  }, [busy, canDeepAudit, researchOffer?.query, researchMessageId, generationReceipt?.mode, chatId]);
   // A deep audit that couldn't start while an answer was streaming.
   const [auditError, setAuditError] = useState<string | null>(null);
   const saveChainRef = useRef<Promise<void>>(Promise.resolve());
