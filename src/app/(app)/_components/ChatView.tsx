@@ -1,4 +1,5 @@
 "use client";
+import {canRefreshHourlyAppointments} from '@/lib/report-actions';
 import {isHistoricalAudit} from '@/lib/historical-audit';
 import {HistoricalAuditDialog} from './HistoricalAuditDialog';
 
@@ -745,7 +746,7 @@ export function ChatView({
   const reportFailure = !busy && (data ?? []).some(e => e && typeof e === "object" && "type" in e && e.type === "report_error");
   const lastUserMessage = [...messages].reverse().find((message) => message.role === "user");
   const lastReportQuestion = lastUserMessage?.content ?? "";
-  const canRefreshAppointments = /\b(appointments?|meetings?|show[ -]?ups?|no[ -]?shows?|activity)\b/i.test(lastReportQuestion) && /\b(hours?|minutes?)\b|\b\d{1,2}:\d{2}\b/i.test(lastReportQuestion);
+  const canRefreshAppointments = canRefreshHourlyAppointments(lastReportQuestion);
   const waitingForText = busy && (messages.at(-1)?.role !== "assistant" || !messages.at(-1)?.content?.trim());
   const liveTarget = !busy && hasCap("chat.call_review") ? messages[messages.length - 1] : null;
   const liveQuery = liveTarget ? savedCallReportQuery(messages, messages.length - 1, timeZone) : null;
