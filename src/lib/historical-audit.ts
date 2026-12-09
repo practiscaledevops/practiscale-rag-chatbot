@@ -15,5 +15,5 @@ export function isCallResearchJob(q:string):boolean {
  const positive=q.replace(/\b(?:do not|don't|never)\s+(?:analy[sz]e|audit|classify|investigate)\b[^.!?\n]*/gi,'');
  const count=/\b(?:last|latest|newest|most recent)\s+(\d+)\s+(?:(?:closed|not.closed|high.ticket|low.ticket|ht|lt|consultant|sales)\s+)*calls?\b/i.exec(positive);
  return /\b(calls?|transcripts?)\b/i.test(positive)&&/\b(write|create|draft|script|video|coach|analy[sz]e|analysis|build)\b/i.test(q)
-  && (Number(count?.[1]??0)>10||/\b(?:all|every|entire|whole|hundreds? of|thousands? of)\s+(?:(?:available|historical|sales|eligible|consultant|company|our)\s+){0,4}(?:calls?|transcripts?|call (?:library|corpus|database))\b/i.test(positive));
+  && (Number(count?.[1]??0)>10||/\b(?:all|every|entire|whole|hundreds? of|thousands? of)\s+(?:(?!calls?\b|transcripts?\b)[a-z][a-z-]*\s+){0,6}(?:calls?|transcripts?|call (?:library|corpus|database))\b/i.test(positive));
 }

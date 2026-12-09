@@ -14,3 +14,6 @@ beforeEach(()=>{vi.clearAllMocks();m.profile.mockResolvedValue({userId:'ceo'});m
 it('forwards the actual session and safe preview without starting the legacy paid audit',async()=>{expect((await POST(req())).status).toBe(200);expect(m.historical.mock.calls[0][1]).toMatchObject({action:'preview'});expect(m.historical.mock.calls[0][2]).toBe('verified-session');expect(m.legacy).not.toHaveBeenCalled();});
 it('forwards an explicit total budget and stable request ID',async()=>{await POST(req({action:'start',maxBudgetUsd:5,requestId:'b67c0cf0-1530-4a16-bef1-b945bf3fc402'}));expect(m.historical.mock.calls[0][1]).toMatchObject({action:'start',maxBudgetUsd:5,requestId:'b67c0cf0-1530-4a16-bef1-b945bf3fc402'});});
 it('denies callers without audit capability',async()=>{m.cap.mockReturnValue(false);expect((await POST(req())).status).toBe(403);expect(m.historical).not.toHaveBeenCalled();});
+
+import {isCallResearchJob} from '@/lib/historical-audit';
+it('preserves scoped creative call research without turning an ordinary script brief into an audit',()=>{expect(isCallResearchJob('Analyze all Assisted Living calls by Kate Melody and create a video script')).toBe(true);expect(isCallResearchJob('Write all ten video scripts. Do not analyze any calls.')).toBe(false);expect(isCallResearchJob('Analyze the latest 30 high ticket calls and create a video')).toBe(true);});
