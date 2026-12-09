@@ -5,8 +5,9 @@ import {GenerationReceipt} from '@/app/(app)/_components/CreativeStudio';
 
 it('distinguishes an unstarted research workflow from a completed zero-source answer', () => {
   const html = renderToStaticMarkup(createElement(GenerationReceipt, {receipt:{mode:'background workflow',model:'none'}}));
-  expect(html).toContain('Analysis has not started yet');
-  expect(html).toContain('set a model-spend limit');
+  expect(html).toContain('saved workflow');
+  expect(html).toContain('allocated automatically');
+  expect(html).not.toContain('set a model-spend limit');
   expect(html).not.toContain('0 words');
   expect(html).not.toContain('0 source documents');
 });

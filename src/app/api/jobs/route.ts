@@ -35,6 +35,7 @@ const MAX_HISTORY_CHARS = 4000;
 const jobBodySchema = z.object({
   action:z.enum(['preview','start']).default('preview'),
   maxBudgetUsd:z.number().positive().max(1000).optional(),
+  budgetMode:z.enum(['automatic']).optional(),
   requestId:z.string().uuid().optional(),
   query: z.string().trim().min(1).max(24000),
   history: z
@@ -92,7 +93,7 @@ export async function POST(req: Request) {
      if(!hasCapability(accessFromProfile(profile),'data.transcript'))return Response.json({error:'Transcript access is required for historical analysis.'},{status:403});
      const sb=await createSupabaseServerClient();const session=await sb.auth.getSession();const token=session.data.session?.access_token;
      if(!token)return Response.json({error:'Sign in again to authorize historical records.'},{status:401});
-     return Response.json(await brainHistoricalAudit(query,{action:parsed.data.action,maxBudgetUsd:parsed.data.maxBudgetUsd,requestId:parsed.data.requestId},token,timeZone));
+     return Response.json(await brainHistoricalAudit(query,{action:parsed.data.action,maxBudgetUsd:parsed.data.maxBudgetUsd,budgetMode:parsed.data.budgetMode,requestId:parsed.data.requestId},token,timeZone));
     }
     // The zone is passed only when there is one (else the Brain's default applies).
     const job = timeZone ? await brainStartAudit(query, history, timeZone) : await brainStartAudit(query, history);

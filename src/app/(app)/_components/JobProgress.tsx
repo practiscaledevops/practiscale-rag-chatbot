@@ -9,6 +9,7 @@ import {Markdown} from './Markdown';
 import { useEffect, useRef, useState } from "react";
 import { Loader2, CheckCircle2, AlertTriangle, CircleDashed, Bot, X } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { jobCompletionPercent } from '@/lib/job-progress';
 
 interface Progress {
   job: {
@@ -38,7 +39,7 @@ export function JobProgress({ jobId, title, onDismiss,onUseResult,onRetry }: { j
     let timer: ReturnType<typeof setTimeout> | undefined;
     async function poll() {
       try {
-        const res = await fetch(`/api/jobs/${jobId}`);
+        const res = await fetch(`/api/jobs/${jobId}`, { signal: AbortSignal.timeout(15_000), cache: 'no-store' });
         const json = (await res.json().catch(() => ({}))) as Progress & { error?: string };
         if (!res.ok) {
           if(stopped.current)return;
@@ -50,7 +51,7 @@ export function JobProgress({ jobId, title, onDismiss,onUseResult,onRetry }: { j
         setError(null);setP(json);
         if (DONE.has(json.job.status)) return; // finished — stop polling
       } catch {
-        /* transient — keep polling */
+        if (!stopped.current) setError('Connection interrupted. Reconnecting to saved progress…');
       }
       if (!stopped.current) timer = setTimeout(poll, 3000);
     }
@@ -92,7 +93,7 @@ export function JobProgress({ jobId, title, onDismiss,onUseResult,onRetry }: { j
                 ? "Starting…"
                 : finished
                   ? result?.coverage?`${job.status==='completed'?'Completed':'Partial'} — ${result.coverage.analyzedCalls} of ${result.coverage.snapshotCalls} calls fully analyzed`:`Done — ${result?.totalCalls ?? "?"} calls analysed across ${result?.consultants?.length ?? "?"} consultants`
-                  : `Agents working — ${done} of ${total} batches done`}
+                  : `Processing — ${done} of ${total} tasks processed`}
           </p>
         </div>
         {!finished && !error && <Loader2 size={16} className="mr-1.5 shrink-0 animate-spin text-muted-foreground" />}
@@ -110,10 +111,10 @@ export function JobProgress({ jobId, title, onDismiss,onUseResult,onRetry }: { j
 
       {/* Progress bar */}
       {job && total > 0 && (
-        <div className="mt-3 h-1.5 w-full overflow-hidden rounded-full bg-surface-muted">
+        <div role="progressbar" aria-label={finished ? 'Fully analyzed calls' : 'Saved processing tasks'} aria-valuenow={jobCompletionPercent(finished, pct, result?.coverage)} aria-valuemin={0} aria-valuemax={100} className="mt-3 h-1.5 w-full overflow-hidden rounded-full bg-surface-muted">
           <div
-            className={cn("h-full rounded-full transition-all", job.status === "failed" ? "bg-danger" : "bg-accent")}
-            style={{ width: `${finished ? 100 : pct}%` }}
+            className={cn("h-full rounded-full transition-all", job.status === "failed" ? "bg-danger" : job.status === "partial" ? "bg-warning" : "bg-accent")}
+            style={{ width: `${jobCompletionPercent(finished, pct, result?.coverage)}%` }}
           />
         </div>
       )}
@@ -143,7 +144,7 @@ export function JobProgress({ jobId, title, onDismiss,onUseResult,onRetry }: { j
       {finished&&result?.deliverable&&<div className="mt-4"><Markdown content={result.deliverable}/></div>}
       {finished&&result?.deliverable&&onUseResult&&<button type="button" className="mt-3 rounded-lg border border-border px-3 py-2 text-sm" onClick={()=>onUseResult(result.request??title,result.deliverable!,jobId)}>Continue with this result in chat</button>}
       {finished&&result?.deliverableError&&<p role="alert" className="mt-3 text-sm text-danger">{result.deliverableError}</p>}
-      {finished&&job?.status==='partial'&&result?.request&&onRetry&&<button type="button" className="mt-3 rounded-lg border border-border px-3 py-2 text-sm" onClick={()=>onRetry(result.request!)}>Review selection and retry with a new budget</button>}
+      {finished&&job?.status==='partial'&&result?.request&&onRetry&&<button type="button" className="mt-3 rounded-lg border border-border px-3 py-2 text-sm" onClick={()=>onRetry(result.request!)}>Retry analysis with automatic processing</button>}
       {finished&&result?.reports&&<HistoricalReport result={result} jobId={jobId}/>}
       {/* Report summary when finished */}
       {finished && result?.consultants && result.consultants.length > 0 && (
