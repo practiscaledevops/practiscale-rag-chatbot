@@ -2218,6 +2218,7 @@ export function ChatView({
                         key={a.id}
                         jobId={a.id}
                         title={a.title}
+                        onRetry={setHistoricalRequest}
                         onUseResult={(request,answer,jobId)=>{
                           const next:Message[]=[...messagesRef.current,{id:crypto.randomUUID(),role:'user',content:request},{id:crypto.randomUUID(),role:'assistant',content:answer+'\n\n[Completed research job: '+jobId+']'}];
                           setMessages(next);void persistMessages(next);focusComposer();

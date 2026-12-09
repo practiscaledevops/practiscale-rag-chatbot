@@ -28,7 +28,7 @@ interface Consultant { name: string; calls: number; avgScore: number | null }
 
 const DONE = new Set(["completed", "partial", "failed", "canceled"]);
 
-export function JobProgress({ jobId, title, onDismiss,onUseResult }: { jobId: string; title: string; onDismiss?: () => void;onUseResult?:(request:string,answer:string,jobId:string)=>void }) {
+export function JobProgress({ jobId, title, onDismiss,onUseResult,onRetry }: { jobId: string; title: string; onDismiss?: () => void;onUseResult?:(request:string,answer:string,jobId:string)=>void;onRetry?:(request:string)=>void }) {
   const [p, setP] = useState<Progress | null>(null);
   const [error, setError] = useState<string | null>(null);
   const stopped = useRef(false);
@@ -143,6 +143,7 @@ export function JobProgress({ jobId, title, onDismiss,onUseResult }: { jobId: st
       {finished&&result?.deliverable&&<div className="mt-4"><Markdown content={result.deliverable}/></div>}
       {finished&&result?.deliverable&&onUseResult&&<button type="button" className="mt-3 rounded-lg border border-border px-3 py-2 text-sm" onClick={()=>onUseResult(result.request??title,result.deliverable!,jobId)}>Continue with this result in chat</button>}
       {finished&&result?.deliverableError&&<p role="alert" className="mt-3 text-sm text-danger">{result.deliverableError}</p>}
+      {finished&&job?.status==='partial'&&result?.request&&onRetry&&<button type="button" className="mt-3 rounded-lg border border-border px-3 py-2 text-sm" onClick={()=>onRetry(result.request!)}>Review selection and retry with a new budget</button>}
       {finished&&result?.reports&&<HistoricalReport result={result} jobId={jobId}/>}
       {/* Report summary when finished */}
       {finished && result?.consultants && result.consultants.length > 0 && (
