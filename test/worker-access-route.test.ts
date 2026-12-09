@@ -1,0 +1,14 @@
+import {it,expect,vi,beforeEach,afterEach} from 'vitest';
+const m=vi.hoisted(()=>({service:vi.fn(),result:{data:[] as unknown[],error:null as unknown},queries:[] as unknown[][]}));
+vi.mock('@/lib/supabase-server',()=>({createSupabaseServiceClient:m.service}));
+import {POST} from '@/app/api/internal/worker-access/route';
+const id='00000000-0000-4000-8000-000000000001',secret='fixture-only-bridge-key-'.repeat(3);
+const request=(body:unknown={userId:id},authorization='Bearer '+secret)=>new Request('https://brain.example/api/internal/worker-access',{method:'POST',headers:{authorization,'content-type':'application/json'},body:JSON.stringify(body)});
+beforeEach(()=>{vi.clearAllMocks();m.queries=[];vi.stubEnv('WORKER_ACCESS_BRIDGE_KEY',secret);m.result={data:[{id,role:'admin',is_active:true}],error:null};m.service.mockImplementation(()=>{const q:any={from:()=>q,select:()=>q,eq:(...args:unknown[])=>{m.queries.push(args);return q;},ilike:(...args:unknown[])=>{m.queries.push(args);return q;},limit:()=>q,abortSignal:async()=>m.result};return q;});});
+afterEach(()=>vi.unstubAllEnvs());
+it('returns only the current active admin identity, never role or email data',async()=>{const response=await POST(request());expect(response.status).toBe(200);expect(await response.json()).toEqual({userId:id,active:true});expect(response.headers.get('cache-control')).toBe('no-store');expect(m.queries).toContainEqual(['id',id]);});
+it('denies absent or incorrect bridge credentials before reading profiles',async()=>{for(const auth of ['', 'Bearer wrong'])expect((await POST(request({},auth))).status).toBe(401);expect(m.service).not.toHaveBeenCalled();});
+it.each([{role:'user',is_active:true},{role:'admin',is_active:false}])('rechecks role and activation on each call: %j',async value=>{expect((await POST(request())).status).toBe(200);m.result.data=[{id,...value}];expect((await POST(request())).status).toBe(403);});
+it('fails closed for missing, ambiguous or failed profile reads',async()=>{for(const data of [[],[{id,role:'admin',is_active:true},{id,role:'admin',is_active:true}]]){m.result.data=data;expect((await POST(request())).status).toBe(403);}m.result.error={message:'database unavailable'};expect((await POST(request())).status).toBe(503);});
+it('escapes email wildcard characters and rejects forged roles or broad identity queries',async()=>{expect((await POST(request({email:'some_one@example.com'}))).status).toBe(200);expect(m.queries).toContainEqual(['email','some\\_one@example.com']);expect((await POST(request({userId:id,role:'admin'}))).status).toBe(400);expect((await POST(request({}))).status).toBe(400);});
+it('does not substitute another user ID returned by a faulty lookup',async()=>{m.result.data=[{id:'00000000-0000-4000-8000-000000000002',role:'admin',is_active:true}];expect((await POST(request())).status).toBe(403);});
