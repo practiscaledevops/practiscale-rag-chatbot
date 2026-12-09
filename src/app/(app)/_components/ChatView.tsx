@@ -3813,6 +3813,7 @@ function OptionsPicker({
 }) {
   const [otherOpen, setOtherOpen] = useState(false);
   const [other, setOther] = useState("");
+  const [answerPrompt, setAnswerPrompt] = useState("Type your answer…");
 
   return (
     <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
@@ -3821,17 +3822,25 @@ function OptionsPicker({
           key={i}
           type="button"
           disabled={disabled}
-          onClick={() => onPick(o)}
+          onClick={() => {
+            if (o.startsWith("[input] ")) {
+              setAnswerPrompt(o.slice(8));
+              setOtherOpen(true);
+            } else onPick(o);
+          }}
           className="min-h-8 rounded-full border border-border bg-surface px-3 py-1 text-left text-[13px] leading-5 text-foreground transition-colors hover:border-accent/40 hover:bg-accent-soft disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
-          {o}
+          {o.replace(/^\[input\] /, "")}
         </button>
       ))}
       {!otherOpen ? (
         <button
           type="button"
           disabled={disabled}
-          onClick={() => setOtherOpen(true)}
+          onClick={() => {
+            setAnswerPrompt("Type your answer…");
+            setOtherOpen(true);
+          }}
           className="h-8 rounded-full border border-dashed border-border bg-transparent px-3 text-[13px] text-muted-foreground transition-colors hover:border-accent/50 hover:text-foreground disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
           Other…
@@ -3860,7 +3869,7 @@ function OptionsPicker({
               }
             }}
             disabled={disabled}
-            placeholder="Type your answer…"
+            placeholder={answerPrompt}
             aria-label="Your answer"
             className="w-40 bg-transparent px-1.5 text-[13px] text-foreground outline-none placeholder:text-muted-foreground"
           />
