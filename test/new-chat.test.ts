@@ -1,5 +1,6 @@
-import { expect, it, vi } from 'vitest';
-import { newChatHref, newChatInstanceKey } from '@/lib/new-chat';
+import { afterEach, expect, it, vi } from 'vitest';
+import { newChatHref, newChatInstanceKey, navigateToNewChat } from '@/lib/new-chat';
+afterEach(()=>vi.useRealTimers());
 vi.mock('@/app/(app)/_components/ChatView',()=>({ChatView:()=>null}));
 import NewChatPage from '@/app/(app)/page';
 
@@ -12,6 +13,18 @@ it('navigates to a fresh root target and gives each new chat an independent comp
   expect(pageA.key).toBe(newChatInstanceKey(first));
   expect(pageA.key).not.toBe(pageB.key);
   expect(pageA.props.initialInput).toBeUndefined();
+});
+
+it('recovers a no-op client navigation natively without reloading a successful client navigation',async()=>{
+  vi.useFakeTimers();
+  const location={href:'https://brain.example/c/saved',assign:vi.fn()};const push=vi.fn();
+  navigateToNewChat(push,location);await vi.advanceTimersByTimeAsync(1500);
+  expect(location.assign).toHaveBeenCalledWith(push.mock.calls[0][0]);
+  expect(push.mock.calls[0][0]).toMatch(/^\/\?newChat=[a-f0-9-]{36}$/);
+  location.assign.mockClear();
+  const successful=vi.fn((href:string)=>{location.href=new URL(href,location.href).href;});
+  navigateToNewChat(successful,location);await vi.advanceTimersByTimeAsync(1500);
+  expect(location.assign).not.toHaveBeenCalled();
 });
 
 it('does not trust arbitrary query keys and preserves explicitly seeded composer text',async()=>{

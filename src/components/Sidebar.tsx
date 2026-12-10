@@ -566,7 +566,7 @@ export function Sidebar({
       <div className="mx-2 flex min-h-0 flex-1 flex-col rounded-2xl bg-sidebar-panel">
         <div className="scrollbar-none fade-bottom flex min-h-0 flex-1 flex-col overflow-y-auto p-1.5 pb-5">
           <div className="space-y-0.5">
-            <RailButton icon={Plus} label="New chat" onClick={leavingSelection(onNewChat)} />
+            <RailButton icon={Plus} label="New chat" href="/?newChat=fresh" onClick={onNewChat?leavingSelection(()=>{onCloseMobile?.();onNewChat();}):undefined} />
             {weeklySalesReview && (
               <RailButton icon={ChartNoAxesCombined} label="Weekly Sales Review" active={pathname === "/weekly-sales-review"}
                 onClick={leavingSelection(() => { router.push("/weekly-sales-review"); onCloseMobile?.(); })} />
@@ -825,7 +825,11 @@ const TRAILING_BTN =
 const BAR_BTN =
   "inline-flex h-8 min-w-0 items-center justify-center whitespace-nowrap rounded-lg px-2.5 text-[13px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-40";
 
-function RailButton({ icon: Icon, label, onClick, active }: { icon: LucideIcon; label: string; onClick?: () => void; active?: boolean }) {
+function RailButton({ icon: Icon, label, onClick, active, href }: { icon: LucideIcon; label: string; onClick?: () => void; active?: boolean; href?: string }) {
+  if(href)return <a href={href} onClick={event=>{
+    if(!onClick||event.button!==0||event.metaKey||event.ctrlKey||event.shiftKey||event.altKey)return;
+    event.preventDefault();onClick();
+  }} className={cn(ROW,ROW_IDLE,'font-medium')}><span className={ICON_BOX}><Icon size={16} strokeWidth={1.75} aria-hidden /></span>{label}</a>;
   return (
     <button type="button" onClick={onClick} aria-current={active ? "page" : undefined} className={cn(ROW, active ? ROW_ACTIVE : ROW_IDLE, "font-medium")}>
       <span className={ICON_BOX}>
