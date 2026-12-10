@@ -9,6 +9,7 @@ interface ResearchPreview {
   calls: number;
   note: string;
   workflow?: string;
+  evidenceMode?: string;
   selectionLimitation?: string;
 }
 
@@ -85,7 +86,7 @@ export function HistoricalAuditDialog({ query, timeZone, onClose, onStarted, req
   return <section role="region" aria-label="Preparing call analysis" className="mt-4 w-full rounded-2xl border border-border bg-background p-5">
       <div className="flex items-start gap-3">
         <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-accent/10 text-accent">{error ? <AlertTriangle size={20} /> : <Loader2 size={20} className="animate-spin" />}</span>
-        <div><h2  className="text-lg font-semibold">Preparing your call analysis</h2><p className="mt-1 text-sm text-muted-foreground">Your request and deliverables are preserved.</p></div>
+        <div><h2  className="text-lg font-semibold">{preview?.evidenceMode==='saved_scoring'?'Reading saved Scoring reports':'Preparing your call analysis'}</h2><p className="mt-1 text-sm text-muted-foreground">Your request and deliverables are preserved.</p></div>
       </div>
       <div role="status" aria-live="polite" className="mt-5 rounded-xl border border-border bg-surface-muted/40 p-4">
         <p className="flex items-center gap-2 text-sm">{preview ? <CheckCircle2 size={16} className="text-accent" /> : error?<AlertTriangle size={16}/>:<Loader2 size={16} className="animate-spin" />}{preview ? selectedCallsLabel(preview.calls) : error?'Call selection has not been confirmed.':'Checking the call selection…'}</p>

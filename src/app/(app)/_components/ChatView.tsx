@@ -1,7 +1,7 @@
 "use client";
 import { visibleAnswerText } from "@/lib/answer-display";
 import {canRefreshHourlyAppointments} from '@/lib/report-actions';
-import { readResearchRuns, researchStorageKey, researchOriginMatches, hasResearchResult, type ResearchRun } from '@/lib/research-runs';
+import { readResearchRuns, visibleResearchRuns, researchStorageKey, researchOriginMatches, hasResearchResult, type ResearchRun } from '@/lib/research-runs';
 import { SavedAnalyses } from './SavedAnalyses';
 import {isHistoricalAudit,isCallResearchJob} from '@/lib/historical-audit';
 import {HistoricalAuditDialog} from './HistoricalAuditDialog';
@@ -661,6 +661,13 @@ export function ChatView({
   // (the job runs server-side regardless); retained for 30 days so a historical
   // analysis remains accessible across multi-day processing and reloads.
   const [audits, setAudits] = useState<ResearchRun[]>([]);
+  const [agentsOpen,setAgentsOpen]=useState(false);
+  useEffect(()=>{if(window.matchMedia('(min-width: 1024px)').matches)setAgentsOpen(true);},[]);
+  const [compactTarget,setCompactTarget]=useState<HTMLDivElement|null>(null);
+  const [researchStatuses,setResearchStatuses]=useState<Record<string,string>>({});
+  const recordResearchStatus=useCallback((id:string,status:string)=>setResearchStatuses(previous=>previous[id]===status?previous:{...previous,[id]:status}),[]);
+  const visibleRuns=visibleResearchRuns(audits,userId,chatId);
+  const activeResearch=[...visibleRuns].reverse().find(run=>!['completed','partial','failed','canceled'].includes(researchStatuses[run.id]??''));
   const [loadedResearchScope,setLoadedResearchScope]=useState<string|null>(null);
   const researchScope=researchStorageKey(userId,chatId);
   useEffect(()=>{
@@ -2105,7 +2112,24 @@ export function ChatView({
   const suggestions: Suggestion[] = (MODE_SUGGESTIONS[mode] ?? SUGGESTIONS).slice(0, 3);
 
   return (
-    <div className="flex h-full flex-col bg-background">
+    <div className="relative flex h-full min-w-0 bg-background">
+      {canDeepAudit&&visibleRuns.length>0&&<>
+        <button type="button" aria-expanded={agentsOpen} aria-controls="current-chat-agents" onClick={()=>setAgentsOpen(value=>!value)} className="absolute left-3 top-2 z-30 rounded-lg border border-border bg-surface px-3 py-1.5 text-xs shadow-sm">{agentsOpen?'Hide agents':'Agents working'}</button>
+        <aside id="current-chat-agents" aria-label="Current chat agents" className={cn('shrink-0 overflow-y-auto border-r border-border bg-surface transition-[width] pt-12',agentsOpen?'absolute inset-y-0 left-0 z-20 w-[min(20rem,90vw)] px-3 shadow-xl lg:static lg:w-80 lg:shadow-none':'invisible w-0 overflow-hidden')}>
+          <h2 className="text-sm font-semibold">Agents working</h2><p className="mt-1 text-xs text-muted-foreground">Saved work for this chat</p>
+          {canDeepAudit&&visibleRuns.map(run=><div key={run.requestId??run.id} className="mt-3" aria-label="Analysis for this request" data-origin-turn={run.originTurnId}>
+                            <p className="mb-2 line-clamp-2 text-xs text-muted-foreground" title={run.originText}>For: {run.originText??run.title}</p>{run.preparing?<HistoricalAuditDialog history={run.history??recentHistory(messagesRef.current)} query={run.query??run.originText??run.title} requestId={run.requestId} conversationId={activeConversationId??chatId} originTurnId={run.originTurnId} timeZone={effectiveTimeZone(readPrefs())}
+                              onClose={()=>setAudits(previous=>previous.map(row=>row.id===run.id?{...row,hidden:true}:row))}
+                              onClarification={(question,answer)=>{
+                                setAudits(previous=>previous.filter(row=>row.id!==run.id));
+                                const next:Message[]=[...messagesRef.current,{id:crypto.randomUUID(),role:'assistant',content:question}];messagesRef.current=next;setMessages(next);void persistMessages(next);setData(undefined);setPendingSend({text:answer,attachments:[]});
+                              }}
+                              onStarted={job=>setAudits(previous=>previous.map(row=>row.id===run.id?{...row,id:job.id,title:job.title,preparing:false}:row))}/>
+                            :<JobProgress compactTarget={compactTarget} compactEligible={activeResearch?.id===run.id} onStatus={recordResearchStatus} jobId={run.id} title={run.title} onCompleted={queueResearchResult} onUseResult={queueResearchResult} onDismiss={()=>setAudits(previous=>previous.filter(row=>row.id!==run.id))}/>}
+          </div>)}
+        </aside>
+      </>}
+      <div className="flex h-full min-w-0 flex-1 flex-col bg-background">
       {canDeepAudit&&<SavedAnalyses runs={audits} onAttach={job=>{
         const turns=messagesRef.current.filter(message=>message.role==='user');
         const origin=turns.at(-1)??{id:crypto.randomUUID(),role:'user' as const,content:'Continue saved analysis: '+job.title};
@@ -2273,16 +2297,7 @@ export function ChatView({
                               <UserAvatar name={firstName} avatarUrl={avatarUrl} size={28} className="mt-0.5" />
                             </div>
                           )}
-                          {canDeepAudit&&audits.filter(run=>!run.hidden&&researchOriginMatches(run,m,messages.slice(0,idx+1).filter(message=>message.role==='user').length-1)).map(run=><div key={run.requestId??run.id} className="mt-4" aria-label="Analysis for this request">
-                            {run.preparing?<HistoricalAuditDialog history={run.history??recentHistory(messagesRef.current)} query={run.query??run.originText??run.title} requestId={run.requestId} conversationId={activeConversationId??chatId} originTurnId={run.originTurnId} timeZone={effectiveTimeZone(readPrefs())}
-                              onClose={()=>setAudits(previous=>previous.map(row=>row.id===run.id?{...row,hidden:true}:row))}
-                              onClarification={(question,answer)=>{
-                                setAudits(previous=>previous.filter(row=>row.id!==run.id));
-                                const next:Message[]=[...messagesRef.current,{id:crypto.randomUUID(),role:'assistant',content:question}];messagesRef.current=next;setMessages(next);void persistMessages(next);setData(undefined);setPendingSend({text:answer,attachments:[]});
-                              }}
-                              onStarted={job=>setAudits(previous=>previous.map(row=>row.id===run.id?{...row,id:job.id,title:job.title,preparing:false}:row))}/>
-                            :<JobProgress jobId={run.id} title={run.title} onCompleted={queueResearchResult} onUseResult={queueResearchResult} onDismiss={()=>setAudits(previous=>previous.filter(row=>row.id!==run.id))}/>} 
-                          </div>)}
+
                         </li>
                       );
                     }
@@ -2418,7 +2433,7 @@ export function ChatView({
                                   aria-label={copiedId === m.id ? "Copied" : "Copy message"}
                                   title="Copy"
                                   size="sm"
-                                  onClick={() => copy(m.id, liveReport?.content && m.id === liveMessageId ? shownContent : fullContent(m), true)}
+                                  onClick={() => copy(m.id, liveReport?.content && m.id === liveMessageId ? shownContent : visibleAnswerText(fullContent(m)), true)}
                                 >
                                   {copiedId === m.id ? <Check size={14} className="text-success" /> : <Copy size={14} />}
                                 </IconButton>
@@ -2561,6 +2576,8 @@ export function ChatView({
                   </div>
                 )}
 
+                {activeResearch?.preparing&&<p role="status" className="mt-4 flex items-center gap-2 py-3 text-sm text-muted-foreground"><Loader2 size={14} className="animate-spin text-accent"/>Checking the selected calls…</p>}
+                <div ref={setCompactTarget} />
                 <div ref={bottomRef} />
               </div>
             </div>
@@ -2665,6 +2682,7 @@ export function ChatView({
           )}
         </div>
       )}
+    </div>
     </div>
   );
 }

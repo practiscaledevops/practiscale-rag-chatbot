@@ -136,7 +136,7 @@ export function fitMessagesForBrain(
   const kept = messages.filter((m) => m.role !== "system" || isConversationSummary(m));
   const clip = (m: BrainMessage): BrainMessage => ({
     role: m.role,
-    content: m.content.length > maxChars ? m.content.slice(0, maxChars) : m.content,
+    content: clipWithResearchReference(m.content, maxChars, m.role),
     ...(m.createdAt ? { createdAt: m.createdAt } : {}),
   });
 
@@ -159,6 +159,15 @@ export function fitMessagesForBrain(
   // Start the kept window on a user turn (never leave an orphaned answer first).
   while (tail.length > 1 && tail[0].role === "assistant") tail.shift();
   return (lead ? [lead, ...tail] : tail).map(clip);
+}
+
+/** Preserve only the formatted internal reference on an assistant reply. The
+ * complete persisted message is untouched; the server still checks ownership. */
+function clipWithResearchReference(content:string,maxChars:number,role:string):string{
+  if(content.length<=maxChars)return content;
+  const marker=role==='assistant'?content.match(/(?:^|\n)[ \t]*(\[Completed research job: [a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}\])[ \t]*$/i)?.[1]:undefined;
+  if(!marker||marker.length+2>=maxChars)return content.slice(0,maxChars);
+  return content.slice(0,maxChars-marker.length-2).trimEnd()+'\n\n'+marker;
 }
 
 /** Longest single attachment text forwarded to the Brain (characters). */

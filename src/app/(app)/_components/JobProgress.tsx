@@ -4,12 +4,13 @@
 // screen while the agents run. Polls /api/jobs/[id] until the job finishes,
 // then renders the aggregated report summary.
 
+import { createPortal } from 'react-dom';
 import {HistoricalReport} from './HistoricalReport';
 import {Markdown} from './Markdown';
 import { useEffect, useRef, useState } from "react";
 import { Loader2, CheckCircle2, AlertTriangle, CircleDashed, Bot, X } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { jobCompletionPercent, savedJobStatusLabel, visibleJobTasks } from '@/lib/job-progress';
+import { jobCompletionPercent, savedJobStatusLabel, savedReportsRead, visibleJobTasks } from '@/lib/job-progress';
 
 interface Progress {
   job: {
@@ -22,20 +23,22 @@ interface Progress {
     result: unknown;
     finished_at: string | null;
     started_at?: string | null;
+    evidenceMode?: string | null;
+    selectedCallCount?: number | null;
   };
-  tasks: { idx: number; label: string; status: string }[];
+  tasks: { idx: number; label: string; status: string;phase?:string;callCount?:number;reportsRead?:number }[];
 }
 
 interface Consultant { name: string; calls: number; avgScore: number | null }
 interface ResearchResult {
   request?:string;deliverable?:string;deliverableError?:string;selectionLimitation?:string;totalCalls?:number;
   consultants?:Consultant[];reports?:Record<string,unknown[]>;
-  coverage?:{complete:boolean;analyzedCalls:number;snapshotCalls:number;segmentSummary?:{expected:number;verified:number;failed:number}};
+  coverage?:{complete:boolean;basis?:string;selectedCalls?:number;reportsRead?:number;analyzedCalls?:number;snapshotCalls?:number;segmentSummary?:{expected:number;verified:number;failed:number}};
 }
 
 const DONE = new Set(["completed", "partial", "failed", "canceled"]);
 
-export function JobProgress({ jobId, title, onDismiss,onUseResult,onRetry,onCompleted }: { jobId: string; title: string; onDismiss?: () => void;onUseResult?:(request:string,answer:string,jobId:string)=>void;onCompleted?:(request:string,answer:string,jobId:string)=>void;onRetry?:(request:string)=>void }) {
+export function JobProgress({ jobId, title, onDismiss,onUseResult,onRetry,onCompleted,compactTarget,compactEligible=true,onStatus }: { jobId: string; title: string; compactTarget?:HTMLElement|null;compactEligible?:boolean;onStatus?:(id:string,status:string)=>void; onDismiss?: () => void;onUseResult?:(request:string,answer:string,jobId:string)=>void;onCompleted?:(request:string,answer:string,jobId:string)=>void;onRetry?:(request:string)=>void }) {
   const [p, setP] = useState<Progress | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [checking,setChecking]=useState(false);
@@ -93,9 +96,13 @@ export function JobProgress({ jobId, title, onDismiss,onUseResult,onRetry,onComp
   const reportsLoaded=details?.identity===identity;
   const result=reportsLoaded?details.result:summary;
   const attachesToChat=job?.status==='completed'&&Boolean(onCompleted);
+  const savedSource=job?.evidenceMode==='saved_scoring'||result?.coverage?.basis==='saved_scoring_reports';
+  const savedCoverage=savedSource?{basis:'saved_scoring_reports',reportsRead:result?.coverage?.reportsRead??savedReportsRead(p?.tasks??[]),selectedCalls:result?.coverage?.selectedCalls??job?.selectedCallCount??0}:result?.coverage;
+  const savedCount=savedCoverage?.reportsRead??0,selectedCount=savedCoverage?.selectedCalls??0;
   const activeTask=p?.tasks.find(task=>task.status==='running');
   const activeLabel=activeTask?.label.toLowerCase()??'';
-  const phase=/verif|checking.*answer|review.*draft/.test(activeLabel)?'Checking answer':/writ|compos|draft/.test(activeLabel)?'Writing':/semantic|canonical|concern|group/.test(activeLabel)?'Reviewing concerns':/read call|transcript|segment/.test(activeLabel)?'Reading calls':'Processing';
+  const phase=activeTask?.phase==='saved_reports'?'Reading saved Scoring reports':/verif|checking.*answer|review.*draft/.test(activeLabel)?'Checking answer':/writ|compos|draft/.test(activeLabel)?'Writing':/semantic|canonical|concern|group/.test(activeLabel)?'Reviewing concerns':/read call|transcript|segment/.test(activeLabel)?'Reading calls':'Processing';
+  useEffect(()=>{if(job?.status)onStatus?.(jobId,job.status);},[jobId,job?.status,onStatus]);
   useEffect(()=>{
     if(job?.status!=='completed'||!summary?.deliverable||!onCompleted||attached.current===jobId)return;
     attached.current=jobId;
@@ -131,7 +138,9 @@ export function JobProgress({ jobId, title, onDismiss,onUseResult,onRetry,onComp
   }
 
   return (
-    <div className="rounded-xl border border-border bg-surface p-4">
+    <>
+    {compactTarget&&compactEligible&&!finished&&createPortal(<div role="status" aria-label="Agents live status" className="mt-4 flex items-center gap-2 border-t border-border py-3 text-sm text-muted-foreground"><Loader2 size={14} className="shrink-0 animate-spin text-accent"/><span className="min-w-0 flex-1">{error?"Reconnecting to saved progress…":!job?"Checking saved progress…":job.status==='queued'?'Waiting for a worker':phase}{savedSource&&job?` · ${savedCount}/${selectedCount} reports read`:null}</span>{job&&<button type="button" disabled={stopping} onClick={()=>void stopAgent()} className="shrink-0 rounded-lg border border-border px-2 py-1 text-xs">{stopping?'Stopping…':'Stop agent'}</button>}</div>,compactTarget)}
+    <div className="rounded-xl border border-border bg-surface p-3">
       <div className="flex items-center gap-2.5">
         <span
           className={cn(
@@ -153,8 +162,8 @@ export function JobProgress({ jobId, title, onDismiss,onUseResult,onRetry,onComp
               : !job
                 ? "Starting…"
                 : finished
-                  ? savedJobStatusLabel(job.status,result?.coverage,result?.totalCalls)
-                  : job.status==='queued'?'Queued — waiting for a worker':`Processing — ${done} of ${total} tasks processed`}
+                  ? savedJobStatusLabel(job.status,savedCoverage,result?.totalCalls)
+                  : job.status==='queued'?'Queued — waiting for a worker':savedSource?`${savedCount} of ${selectedCount} saved Scoring reports read`:`Processing — ${done} of ${total} tasks processed`}
           </p>
         </div>
         {!finished && !error && <Loader2 size={16} className="mr-1.5 shrink-0 animate-spin text-muted-foreground" />}
@@ -170,6 +179,7 @@ export function JobProgress({ jobId, title, onDismiss,onUseResult,onRetry,onComp
           </button>
         )}
       </div>
+      {savedSource&&<p className="mt-2 text-xs text-muted-foreground">Uses the Scoring app’s saved reports and scorecards.</p>}
       {stopNotice&&<p role="status" className="mt-2 text-xs text-muted-foreground">{stopNotice}</p>}
       {!finished&&activeTask&&<div className="mt-3 rounded-lg bg-accent/5 p-3" role="status"><p className="text-sm font-medium">{phase}</p><p className="mt-1 whitespace-pre-wrap break-words text-xs text-muted-foreground">{activeTask.label}</p></div>}
 
@@ -178,17 +188,17 @@ export function JobProgress({ jobId, title, onDismiss,onUseResult,onRetry,onComp
 
       {/* Progress bar */}
       {job && total > 0 && (
-        <div role="progressbar" aria-label={finished ? 'Fully analyzed calls' : 'Saved processing tasks'} aria-valuenow={jobCompletionPercent(finished, pct, result?.coverage)} aria-valuemin={0} aria-valuemax={100} className="mt-3 h-1.5 w-full overflow-hidden rounded-full bg-surface-muted">
+        <div role="progressbar" aria-label={savedSource?'Saved Scoring reports read':finished ? 'Fully analyzed calls' : 'Saved processing tasks'} aria-valuenow={jobCompletionPercent(finished, pct, savedCoverage)} aria-valuemin={0} aria-valuemax={100} className="mt-3 h-1.5 w-full overflow-hidden rounded-full bg-surface-muted">
           <div
             className={cn("h-full rounded-full transition-all", job.status === "failed" ? "bg-danger" : job.status === "partial" ? "bg-warning" : "bg-accent")}
-            style={{ width: `${jobCompletionPercent(finished, pct, result?.coverage)}%` }}
+            style={{ width: `${jobCompletionPercent(finished, pct, savedCoverage)}%` }}
           />
         </div>
       )}
 
       {/* Agent/task chips while running */}
       {p && !finished && p.tasks.length > 0 && (
-        <ul className="mt-3 grid grid-cols-1 gap-x-3 gap-y-1.5 sm:grid-cols-2">
+        <ul className="mt-3 grid grid-cols-1 gap-x-3 gap-y-1.5 ">
           {visibleJobTasks(p.tasks).map((t) => (
             <li key={t.idx} className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
               {t.status === "completed" ? (
@@ -222,7 +232,7 @@ export function JobProgress({ jobId, title, onDismiss,onUseResult,onRetry,onComp
       {finished&&job?.status==='partial'&&result?.request&&onRetry&&<div className="mt-3"><button type="button" className="rounded-lg border border-border px-3 py-2 text-sm" onClick={()=>onRetry(result.request!)}>Start a new analysis</button><p className="mt-1 text-xs text-muted-foreground">Starts a separate job. This saved result is retained; the action does not resume its checkpoints.</p></div>}
       {detailsError&&<p role="alert" className="mt-3 text-sm text-danger">{detailsError}</p>}
       {finished&&!reportsLoaded&&<p className="mt-2 text-xs text-muted-foreground">Detailed reports are loaded only when opened; missing tables in this progress view do not mean there are no findings.</p>}
-      {finished&&reportsLoaded&&result?.reports&&<HistoricalReport result={result} jobId={jobId}/>}
+      {finished&&reportsLoaded&&(result?.reports||result?.coverage?.basis==='saved_scoring_reports')&&<HistoricalReport result={result} jobId={jobId}/>}
       {/* Report summary when finished */}
       {finished && result?.consultants && result.consultants.length > 0 && (
         <div className="mt-3 overflow-hidden rounded-xl border border-border">
@@ -247,5 +257,6 @@ export function JobProgress({ jobId, title, onDismiss,onUseResult,onRetry,onComp
         </div>
       )}
     </div>
+    </>
   );
 }

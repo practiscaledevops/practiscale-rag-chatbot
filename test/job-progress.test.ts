@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { jobCompletionPercent, savedJobStatusLabel, visibleJobTasks } from '@/lib/job-progress';
+import { jobCompletionPercent, savedJobStatusLabel, savedReportsRead, visibleJobTasks } from '@/lib/job-progress';
 
 it('does not display a completed task queue as completed transcript analysis', () => {
   expect(jobCompletionPercent(true, 100, {analyzedCalls: 0, snapshotCalls: 51})).toBe(0);
@@ -31,4 +31,11 @@ it('does not describe a stopped partial or failed job as completed or retrying',
   expect(savedJobStatusLabel('failed',{analyzedCalls:60,snapshotCalls:61})).toContain('Analysis stopped');
   expect(savedJobStatusLabel('canceled')).toBe('Analysis canceled');
   expect(savedJobStatusLabel('queued')).toContain('waiting for a worker');
+});
+
+it('counts reports actually loaded rather than requested batch sizes or successful task count',()=>{
+ const tasks=[{phase:'saved_reports',status:'completed',callCount:20,reportsRead:19},{phase:'saved_reports',status:'completed',callCount:20},{phase:'saved_reports',status:'running',reportsRead:20},{phase:'compose',status:'completed',reportsRead:99}];
+ expect(savedReportsRead(tasks)).toBe(19);
+ expect(jobCompletionPercent(false,90,{basis:'saved_scoring_reports',reportsRead:19,selectedCalls:201})).toBe(9);
+ expect(savedJobStatusLabel('partial',{basis:'saved_scoring_reports',reportsRead:200,selectedCalls:201})).toContain('200 of 201 saved Scoring reports read');
 });

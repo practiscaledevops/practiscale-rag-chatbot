@@ -1,12 +1,14 @@
 import {it,expect,vi,beforeEach,afterEach} from 'vitest';
 import {createElement} from 'react';
 import {renderToStaticMarkup} from 'react-dom/server';
+import {HistoricalReport} from '@/app/(app)/_components/HistoricalReport';
 import {JobProgress} from '@/app/(app)/_components/JobProgress';
 
-const m=vi.hoisted(()=>({progress:null as any,index:0,effects:[] as Array<()=>void|(()=>void)>,setters:[] as any[]}));
+const m=vi.hoisted(()=>({progress:null as any,index:0,effects:[] as Array<()=>void|(()=>void)>,setters:[] as any[],portals:[] as any[]}));
 vi.mock('react',async original=>{const actual=await original<typeof import('react')>();return {...actual,useEffect:(effect:()=>void|(()=>void))=>m.effects.push(effect),useState:(initial:any)=>{const index=m.index++;const [value,set]=actual.useState(index===0&&m.progress?m.progress:initial);const setter=vi.fn(set);m.setters[index]=setter;return [value,setter];}};});
+vi.mock('react-dom',async original=>({...await original<typeof import('react-dom')>(),createPortal:(element:any)=>{m.portals.push(element);return null;}}));
 const partial=()=>({job:{id:'saved',title:'Call research',status:'partial',total_tasks:62,completed_tasks:62,failed_tasks:0,finished_at:'2026-12-10T00:00:00Z',result:{request:'Analyze the last 61 calls',deliverableError:'One selected call remains incomplete.',coverage:{complete:false,analyzedCalls:60,snapshotCalls:61,segmentSummary:{expected:150,verified:149,failed:1}}}},tasks:[]});
-beforeEach(()=>{m.progress=partial();m.index=0;m.effects=[];m.setters=[];});
+beforeEach(()=>{m.progress=partial();m.index=0;m.effects=[];m.setters=[];m.portals=[];});
 afterEach(()=>{vi.unstubAllGlobals();vi.useRealTimers();});
 const render=()=>renderToStaticMarkup(createElement(JobProgress,{jobId:'saved',title:'Call research',onRetry:vi.fn()}));
 
@@ -48,7 +50,7 @@ it('shows Stop only for an active job and attaches a completed deliverable once'
  expect(html).not.toContain('Verified script');
  expect(html).not.toContain('Continue with this result in chat');
  expect(html).toContain('Show saved analysis details');
- expect(m.effects).toHaveLength(2);m.effects[1]();m.effects[1]();
+ expect(m.effects).toHaveLength(3);m.effects[2]();m.effects[2]();
  expect(completed).toHaveBeenCalledOnce();
  expect(completed).toHaveBeenCalledWith('Brief','Verified script','saved');
 });
@@ -56,4 +58,38 @@ it('shows Stop only for an active job and attaches a completed deliverable once'
 it('keeps the finished answer visible when no automatic attachment is configured',()=>{
  m.progress={...partial(),job:{...partial().job,status:'completed',result:{deliverable:'Verified script'}}};
  expect(render()).toContain('Verified script');
+});
+
+it('uses actual report coverage for 201 selected calls, without claiming transcripts were reanalyzed',()=>{
+ m.progress={...partial(),job:{...partial().job,status:'running',evidenceMode:'saved_scoring',selectedCallCount:201,result:null},tasks:[{idx:0,status:'completed',phase:'saved_reports',callCount:20,reportsRead:19,label:'Read saved reports'},{idx:1,status:'running',phase:'saved_reports',callCount:20,label:'Reading saved reports'}]};
+ const html=render();
+ expect(html).toContain('19 of 201 saved Scoring reports read');
+ expect(html).toContain('aria-label="Saved Scoring reports read"');
+ expect(html).toContain('width:9%');
+ expect(html).not.toContain('calls fully analyzed');
+ expect(html).not.toContain('transcript segments verified');
+});
+
+it('portals one compact status from the same polling instance and keeps Stop connected to the exact job',async()=>{
+ m.progress={...partial(),job:{...partial().job,status:'running',evidenceMode:'saved_scoring',selectedCallCount:201,result:null},tasks:[{idx:0,status:'running',phase:'saved_reports',label:'Loading saved reports'}]};
+ const fetcher=vi.fn().mockResolvedValueOnce(Response.json(m.progress)).mockResolvedValueOnce(Response.json({job:{id:'saved',status:'canceled'}}));vi.stubGlobal('fetch',fetcher);
+ renderToStaticMarkup(createElement(JobProgress,{jobId:'saved',title:'Saved reports',compactTarget:{} as HTMLElement}));
+ expect(m.portals).toHaveLength(1);expect(m.portals[0].props['aria-label']).toBe('Agents live status');
+ const cleanup=m.effects[0]();await vi.waitFor(()=>expect(fetcher).toHaveBeenCalledTimes(1));
+ const stop=m.portals[0].props.children.find((child:any)=>child?.type==='button');await stop.props.onClick();
+ await vi.waitFor(()=>expect(fetcher).toHaveBeenCalledTimes(2));
+ expect(fetcher.mock.calls[1][0]).toBe('/api/jobs/saved/cancel');expect(fetcher.mock.calls[1][1].method).toBe('POST');
+ if(typeof cleanup==='function')cleanup();
+});
+
+it('does not put completed or nonselected background jobs in the compact live status',()=>{
+ renderToStaticMarkup(createElement(JobProgress,{jobId:'saved',title:'Finished',compactTarget:{} as HTMLElement}));expect(m.portals).toHaveLength(0);
+ m.index=0;m.progress={...partial(),job:{...partial().job,status:'running'}};
+ renderToStaticMarkup(createElement(JobProgress,{jobId:'saved',title:'Other active work',compactTarget:{} as HTMLElement,compactEligible:false}));expect(m.portals).toHaveLength(0);
+});
+
+it('saved report audit details do not invent empty transcript-based Reports A–H',()=>{
+ const html=renderToStaticMarkup(createElement(HistoricalReport,{jobId:'saved',result:{coverage:{basis:'saved_scoring_reports',selectedCalls:201,reportsRead:200,complete:false,missingReportCallIds:['missing']},sourceReportJudgments:{basis:'Existing QA judgments'},qualifications:['One report unavailable']}}));
+ expect(html).toContain('200 of 201 saved Scoring reports read');expect(html).toContain('existing analysis');
+ expect(html).toContain('does not create new transcript-based Reports A–H');expect(html).not.toContain('Report A:');expect(html).not.toContain('calls fully analyzed');
 });

@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest';
-import { hasResearchResult, readResearchRuns, researchStorageKey, researchOriginMatches, readAuthorizedSavedAnalyses } from '@/lib/research-runs';
+import { hasResearchResult, visibleResearchRuns, readResearchRuns, researchStorageKey, researchOriginMatches, readAuthorizedSavedAnalyses } from '@/lib/research-runs';
 
 it('isolates saved analyses by both signed-in user and chat', () => {
   const now = Date.now();
@@ -30,4 +30,10 @@ it('anchors progress to the original user turn even after persisted message IDs 
 it('fails closed for malformed storage or absent owner identity', () => {
   expect(readResearchRuns('{','ceo','chat')).toEqual([]);
   expect(readResearchRuns('[{"id":"global"}]','','chat')).toEqual([]);
+});
+
+it('the panel and latest-message status exclude foreign chat runs even during a storage scope transition',()=>{
+ const own={id:'one',title:'Own work',startedAt:1,userId:'user',conversationId:'chat'};
+ expect(visibleResearchRuns([own,{...own,id:'foreign',conversationId:'other'},{...own,id:'hidden',hidden:true},{...own,id:'other-user',userId:'other'}],'user','chat')).toEqual([own]);
+ expect(visibleResearchRuns([own],'user','new-chat')).toEqual([]);
 });

@@ -31,6 +31,13 @@ describe("isConversationSummary", () => {
 });
 
 describe("fitMessagesForBrain", () => {
+  it('preserves a completed-job reference when clipping a long assistant reply without changing persisted input',()=>{
+    const marker='[Completed research job: b67c0cf0-1530-4a16-bef1-b945bf3fc402]';
+    const raw='Verified prose '.repeat(4000)+'\n\n'+marker;
+    const input:BrainMessage[]=[{role:'user',content:'Analyze the selected calls'},{role:'assistant',content:raw},{role:'user',content:'Rewrite it warmly'}];
+    const result=fitMessagesForBrain(input);
+    expect(result[1].content).toContain(marker);expect(result[1].content.length).toBeLessThanOrEqual(BRAIN_MAX_MESSAGE_CHARS);expect(input[1].content).toBe(raw);
+  });
   it("passes a short conversation through unchanged (as copies)", () => {
     const input = turns(5);
     const out = fitMessagesForBrain(input);

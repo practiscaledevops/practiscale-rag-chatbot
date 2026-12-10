@@ -6,7 +6,7 @@ import {GenerationReceipt} from '@/app/(app)/_components/CreativeStudio';
 it('distinguishes an unstarted research workflow from a completed zero-source answer', () => {
   const html = renderToStaticMarkup(createElement(GenerationReceipt, {receipt:{mode:'background workflow',model:'none'}}));
   expect(html).toContain('saved workflow');
-  expect(html).toContain('allocated automatically');
+  expect(html).toContain('authorized company records');
   expect(html).not.toContain('set a model-spend limit');
   expect(html).not.toContain('0 words');
   expect(html).not.toContain('0 source documents');
@@ -39,4 +39,9 @@ it('distinguishes live Payroll reports from indexed documents and retains source
   expect(html).toContain('Reviewed booking outcomes');
   expect(html).toContain('Unavailable reports: attendance.');
   expect(html).not.toContain('2 source documents');
+});
+
+it('attributes saved Scoring reports instead of claiming new transcript verification',()=>{
+ const html=renderToStaticMarkup(createElement(GenerationReceipt,{receipt:{mode:'background workflow',evidenceMode:'saved_scoring'}}));
+ expect(html).toContain('saved Scoring reports');expect(html).toContain('existing analysis');expect(html).not.toContain('transcripts');
 });

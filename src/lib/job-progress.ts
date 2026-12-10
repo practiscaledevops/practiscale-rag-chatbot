@@ -1,8 +1,10 @@
 /** A finished task queue can still contain unreviewed calls. Show coverage,
  * rather than a false 100% completion bar, when a research result supplies it. */
-export function jobCompletionPercent(finished: boolean, taskPercent: number, coverage?: { analyzedCalls: number; snapshotCalls: number }): number {
-  const percent = finished && coverage
-    ? coverage.analyzedCalls / Math.max(1, coverage.snapshotCalls) * 100
+export interface JobCoverage {analyzedCalls?:number;snapshotCalls?:number;basis?:string;selectedCalls?:number;reportsRead?:number}
+export function jobCompletionPercent(finished: boolean, taskPercent: number, coverage?: JobCoverage): number {
+  const saved=coverage?.basis==='saved_scoring_reports';
+  const percent = (finished||saved) && coverage
+    ? (saved?coverage.reportsRead??0:coverage.analyzedCalls??0) / Math.max(1,saved?coverage.selectedCalls??0:coverage.snapshotCalls??0) * 100
     : finished ? 100 : taskPercent;
   return Number.isFinite(percent) ? Math.min(100, Math.max(0, Math.round(percent))) : 0;
 }
@@ -13,11 +15,16 @@ export function visibleJobTasks<T extends {idx:number;status:string}>(tasks:read
   return [...tasks].sort((a,b)=>(order[a.status]??2)-(order[b.status]??2)||a.idx-b.idx).slice(0,Math.max(0,limit));
 }
 
-export function savedJobStatusLabel(status:string,coverage?:{analyzedCalls:number;snapshotCalls:number},totalCalls?:number):string {
-  const counts=coverage?` — ${coverage.analyzedCalls} of ${coverage.snapshotCalls} calls fully analyzed`:'';
+export function savedJobStatusLabel(status:string,coverage?:JobCoverage,totalCalls?:number):string {
+  const counts=coverage?.basis==='saved_scoring_reports'?` — ${coverage.reportsRead??0} of ${coverage.selectedCalls??0} saved Scoring reports read`:coverage?` — ${coverage.analyzedCalls} of ${coverage.snapshotCalls} calls fully analyzed`:'';
   if(status==='partial')return 'Partial result saved'+counts;
   if(status==='failed')return 'Analysis stopped'+counts;
   if(status==='canceled')return 'Analysis canceled'+counts;
   if(status==='completed')return coverage?'Completed'+counts:`Completed — ${totalCalls??'?'} calls analyzed`;
   return status==='queued'?'Queued — waiting for a worker':'Processing saved tasks';
+}
+
+/** Count actual reports loaded, never requested calls in a successful task. */
+export function savedReportsRead(tasks:readonly {phase?:string;status:string;reportsRead?:number}[]):number{
+  return tasks.reduce((sum,task)=>sum+(task.phase==='saved_reports'&&task.status==='completed'&&Number.isInteger(task.reportsRead)&&typeof task.reportsRead==='number'&&task.reportsRead>=0?task.reportsRead:0),0);
 }

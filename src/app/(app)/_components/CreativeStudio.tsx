@@ -89,7 +89,7 @@ export default function CreativeStudio({ open, onClose, value, onChange, draft, 
 
 export function GenerationReceipt({ receipt, answerText }: { receipt: Record<string, unknown>; answerText?: string }) {
   const words=answerWordCount(receipt.words,answerText);
-  if (receipt.mode === "background workflow") return <div role="status" className="mt-3 rounded-xl border border-border p-3 text-sm text-muted-foreground">Preparing the authorized call selection in the saved workflow. Processing capacity is allocated automatically. Analysis findings appear after the selected transcripts have been processed and verified.</div>;
+  if (receipt.mode === "background workflow") return <div role="status" className="mt-3 rounded-xl border border-border p-3 text-sm text-muted-foreground">{receipt.evidenceMode==='saved_scoring'?'Preparing the authorized saved Scoring reports. The answer will use their existing analysis.':'Preparing authorized company records in the saved workflow. The answer will appear after the selected evidence is read and checked.'}</div>;
   const warnings = Array.isArray(receipt.warnings) ? receipt.warnings.filter((s): s is string => typeof s === "string") : [];
   const actualModel = typeof receipt.model === 'string' ? receipt.model : null;
   const selectedModel = typeof receipt.requestedModel === 'string' ? receipt.requestedModel : null;

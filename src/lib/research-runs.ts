@@ -50,3 +50,8 @@ export function readResearchRuns(raw: string | null, userId: string, conversatio
       now - row.startedAt < 30 * 24 * 60 * 60 * 1000)) : [];
   } catch { return []; }
 }
+
+/** Panels and live status share the same owner/chat gate, including scope transitions. */
+export function visibleResearchRuns(runs:readonly ResearchRun[],userId:string,conversationId:string):ResearchRun[]{
+  return runs.filter(run=>!run.hidden&&run.userId===userId&&run.conversationId===conversationId);
+}
