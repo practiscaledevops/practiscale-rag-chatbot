@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { brainChat, brainCompact, brainStartAudit, brainJobProgress } from "@/lib/brain";
+import { brainChat, brainCompact, brainStartAudit, brainJobProgress, brainHistoricalAudit } from "@/lib/brain";
 
 // lib/brain: the asking user's IANA zone travels as body.timeZone on chat,
 // deep-audit and compaction requests, so the Brain resolves "today's calls" in
@@ -21,6 +21,17 @@ const sentBody = (fn: ReturnType<typeof stubFetch>, call = 0) =>
   JSON.parse(String(fn.mock.calls[call][1]?.body)) as Record<string, unknown>;
 
 const messages = [{ role: "user" as const, content: "List all today's calls" }];
+
+it('preserves session and original follow-up history through both job transport helpers',async()=>{
+  const fn=stubFetch(()=>json({job:{id:'saved'}}));
+  const history=[{role:'user' as const,content:'Write a five minute video from my last 30 calls'},{role:'user' as const,content:'Use Kate Assisted Living calls December 8 instead'}];
+  await brainHistoricalAudit('Use those calls',{action:'start',requestId:'same-request',history},'verified-user-session','Asia/Karachi');
+  expect(new Headers(fn.mock.calls[0][1]?.headers).get('x-chatbot-user-token')).toBe('verified-user-session');
+  expect(sentBody(fn)).toMatchObject({history,action:'start',requestId:'same-request',timeZone:'Asia/Karachi'});
+  await brainStartAudit('Audit those calls',history,undefined,'verified-user-session');
+  expect(new Headers(fn.mock.calls[1][1]?.headers).get('x-chatbot-user-token')).toBe('verified-user-session');
+  expect(sentBody(fn,1)).toMatchObject({history});
+});
 
 it('forwards the verified session on protected saved audit progress reads',async()=>{
   const fn=stubFetch(()=>json({job:{id:'saved',status:'running'},tasks:[]}));

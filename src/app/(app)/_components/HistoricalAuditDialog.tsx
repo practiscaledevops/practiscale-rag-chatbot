@@ -11,7 +11,8 @@ interface ResearchPreview {
   selectionLimitation?: string;
 }
 
-export function HistoricalAuditDialog({ query, timeZone, onClose, onStarted, requestId: savedRequestId, conversationId, originTurnId, onClarification }: {
+export function HistoricalAuditDialog({ query, timeZone, onClose, onStarted, requestId: savedRequestId, conversationId, originTurnId, onClarification, history }: {
+  history?: {role: 'user'|'assistant'|'system';content:string;createdAt?:string}[];
   requestId?: string;
   conversationId?: string;
   originTurnId?: string;
@@ -32,6 +33,7 @@ export function HistoricalAuditDialog({ query, timeZone, onClose, onStarted, req
   const [initialRequestId] = useState(() => savedRequestId ?? crypto.randomUUID());
   const requestId = useRef(initialRequestId);
   const started = useRef(false);
+  const historyRef=useRef(history);historyRef.current=history;
   const onStartedRef = useRef(onStarted);
   onStartedRef.current = onStarted;
 
@@ -46,7 +48,7 @@ export function HistoricalAuditDialog({ query, timeZone, onClose, onStarted, req
     async function prepare() {
       let requestedStart=false;
       try {
-        const {response,data}=await researchRequestWithRecovery({body:{query:effectiveQuery,timeZone,action:'preview',conversationId,originTurnId},signal:cancel.signal,stage:'preview',onRetry:setRecovery});
+        const {response,data}=await researchRequestWithRecovery({body:{query:effectiveQuery,timeZone,action:'preview',conversationId,originTurnId,history:historyRef.current},signal:cancel.signal,stage:'preview',onRetry:setRecovery});
         setRecovery('');
         if (cancel.signal.aborted) return;
         if (!response.ok || !data.preview) {
@@ -61,7 +63,7 @@ export function HistoricalAuditDialog({ query, timeZone, onClose, onStarted, req
         setBusy(true);
         // The user's analysis request already authorizes starting. A stable ID
         // lets a retry find the same saved job after a response is interrupted.
-        const {response:startResponse,data:result}=await researchRequestWithRecovery({body:{query:effectiveQuery,timeZone,action:'start',budgetMode:'automatic',requestId:requestId.current,conversationId,originTurnId},signal:cancel.signal,stage:'start',onRetry:setRecovery});
+        const {response:startResponse,data:result}=await researchRequestWithRecovery({body:{query:effectiveQuery,timeZone,action:'start',budgetMode:'automatic',requestId:requestId.current,conversationId,originTurnId,history:historyRef.current},signal:cancel.signal,stage:'start',onRetry:setRecovery});
         setRecovery('');
         if (cancel.signal.aborted) return;
         if (!startResponse.ok || !result.job) throw Error(result.error ?? 'Could not start analysis. Retry to recover the saved request.');

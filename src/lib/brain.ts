@@ -306,11 +306,12 @@ export interface JobProgress {
 export async function brainStartAudit(
   query: string,
   history?: BrainMessage[],
-  timeZone?: string
+  timeZone?: string,
+  token?: string
 ): Promise<{ id: string; title: string; status: string; total_tasks: number }> {
   const res = await fetch(`${BRAIN_URL}/api/v1/jobs`, {
     method: "POST",
-    headers: authHeaders(),
+    headers: {...authHeaders(),...(token?{'x-chatbot-user-token':token}:{})},
     body: JSON.stringify({
       query,
       ...(history && history.length
@@ -829,7 +830,7 @@ export async function brainRetrieveDebug(
   };
 }
 
-export async function brainHistoricalAudit(query:string,options:{action:'preview'|'start';maxBudgetUsd?:number;budgetMode?:'automatic';requestId?:string;conversationId?:string;originTurnId?:string},token:string,timeZone?:string){
+export async function brainHistoricalAudit(query:string,options:{action:'preview'|'start';maxBudgetUsd?:number;budgetMode?:'automatic';requestId?:string;conversationId?:string;originTurnId?:string;history?:BrainMessage[]},token:string,timeZone?:string){
  const response=await fetch(BRAIN_URL+'/api/v1/jobs',{method:'POST',headers:{...authHeaders(),'x-chatbot-user-token':token},body:JSON.stringify({query,...options,...timeZoneField(timeZone)}),signal:AbortSignal.timeout(110000)});
  const data=await response.json();if(!response.ok)throw new BrainRequestError(response.status,data.error??'Could not plan historical audit');return data;
 }

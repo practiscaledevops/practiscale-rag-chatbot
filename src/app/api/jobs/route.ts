@@ -91,18 +91,20 @@ export async function POST(req: Request) {
   const { query, timeZone } = parsed.data;
 
   try {
-    if(isHistoricalAudit(query)||isCallResearchJob(query)){
-     if(!hasCapability(accessFromProfile(profile),'data.transcript'))return Response.json({error:'Transcript access is required for historical analysis.'},{status:403});
-     const sb=await createSupabaseServerClient();const session=await sb.auth.getSession();const token=session.data.session?.access_token;
-     if(!token)return Response.json({error:'Sign in again to authorize historical records.'},{status:401});
-     if(parsed.data.conversationId){
-       const owned=await sb.from('conversations').select('id').eq('id',parsed.data.conversationId).eq('user_id',profile.userId).maybeSingle();
-       if(owned.error||!owned.data)return Response.json({error:'This chat is unavailable or belongs to another account.'},{status:403});
-     }
-     return Response.json(await brainHistoricalAudit(query,{action:parsed.data.action,maxBudgetUsd:parsed.data.maxBudgetUsd,budgetMode:parsed.data.budgetMode,requestId:parsed.data.requestId,conversationId:parsed.data.conversationId,originTurnId:parsed.data.originTurnId},token,timeZone));
+    // Every job can read call transcripts. Authenticate before routing so a
+    // future parser difference cannot silently drop the current user token.
+    if(!hasCapability(accessFromProfile(profile),'data.transcript'))return Response.json({error:'Transcript access is required for historical analysis.'},{status:403});
+    const sb=await createSupabaseServerClient();const session=await sb.auth.getSession();const token=session.data.session?.access_token;
+    if(!token)return Response.json({error:'Sign in again to authorize historical records.'},{status:401});
+    if(parsed.data.conversationId){
+      const owned=await sb.from('conversations').select('id').eq('id',parsed.data.conversationId).eq('user_id',profile.userId).maybeSingle();
+      if(owned.error||!owned.data)return Response.json({error:'This chat is unavailable or belongs to another account.'},{status:403});
     }
-    // The zone is passed only when there is one (else the Brain's default applies).
-    const job = timeZone ? await brainStartAudit(query, history, timeZone) : await brainStartAudit(query, history);
+    const explicitProtocol=Object.prototype.hasOwnProperty.call(raw,'action')||parsed.data.requestId!==undefined;
+    if(explicitProtocol||isHistoricalAudit(query)||isCallResearchJob(query)){
+      return Response.json(await brainHistoricalAudit(query,{action:parsed.data.action,maxBudgetUsd:parsed.data.maxBudgetUsd,budgetMode:parsed.data.budgetMode,requestId:parsed.data.requestId,conversationId:parsed.data.conversationId,originTurnId:parsed.data.originTurnId,history},token,timeZone));
+    }
+    const job = await brainStartAudit(query, history, timeZone, token);
     return Response.json({ job }, { status: 201 });
   } catch (e) {
     if (e instanceof BrainRequestError) {

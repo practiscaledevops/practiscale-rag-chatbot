@@ -26,9 +26,9 @@ it('uses the persisted request id after a remount rather than creating a paid du
  const fetcher=vi.fn().mockResolvedValueOnce(Response.json({preview:{calls:51}})).mockResolvedValueOnce(Response.json({job:{id:'existing',title:'Saved'}}));
  vi.stubGlobal('fetch',fetcher);
  const requestId='c9d45c54-5372-466c-8a7f-89a24c4b99d2';
- renderToStaticMarkup(createElement(HistoricalAuditDialog,{query:'Analyze 51 calls',timeZone:undefined,requestId,conversationId:'chat',originTurnId:'turn',onClose:()=>{},onStarted:()=>{}}));
+ renderToStaticMarkup(createElement(HistoricalAuditDialog,{query:'Analyze 51 calls',timeZone:undefined,requestId,conversationId:'chat',originTurnId:'turn',history:[{role:'user',content:'Original 5 minute script brief'},{role:'user',content:'Use Kate Assisted Living December8 instead'}],onClose:()=>{},onStarted:()=>{}}));
  effects[0]();await vi.waitFor(()=>expect(fetcher).toHaveBeenCalledTimes(2));
- expect(JSON.parse(fetcher.mock.calls[1][1].body)).toMatchObject({requestId,conversationId:'chat',originTurnId:'turn'});
+ expect(JSON.parse(fetcher.mock.calls[1][1].body)).toMatchObject({requestId,conversationId:'chat',originTurnId:'turn',history:[{role:'user',content:'Original 5 minute script brief'},{role:'user',content:'Use Kate Assisted Living December8 instead'}]});
 });
 
 function mount(onStarted=vi.fn()) {

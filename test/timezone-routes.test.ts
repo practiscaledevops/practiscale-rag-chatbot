@@ -21,6 +21,8 @@ vi.mock("@/lib/audit", () => ({ audit: vi.fn(async () => undefined) }));
 vi.mock("@/lib/ratelimit", () => ({ rateLimit: () => null }));
 vi.mock("@/lib/demo/mode", () => ({ isDemo: () => false }));
 
+vi.mock('@/lib/supabase-server',()=>({createSupabaseServerClient:async()=>({auth:{getSession:async()=>({data:{session:{access_token:'verified-session'}}})}})}));
+
 import { POST as startJob } from "@/app/api/jobs/route";
 import { POST as compact } from "@/app/api/compact/route";
 
@@ -61,7 +63,7 @@ describe("POST /api/jobs timeZone", () => {
   it("forwards a valid zone", async () => {
     const res = await audit({ query: "audit today's calls", timeZone: "America/New_York" });
     expect(res.status).toBe(201);
-    expect(m.brainStartAudit).toHaveBeenCalledWith("audit today's calls", undefined, "America/New_York");
+    expect(m.brainStartAudit).toHaveBeenCalledWith("audit today's calls", undefined, "America/New_York", "verified-session");
   });
 
   it("forwards it with the history, casing normalized", async () => {
@@ -77,7 +79,7 @@ describe("POST /api/jobs timeZone", () => {
         { role: "user", content: "list all today's calls", createdAt: "2026-09-24T14:00:00.000Z" },
         { role: "assistant", content: "3 calls today.", createdAt: undefined },
       ],
-      "America/Chicago"
+      "America/Chicago", "verified-session"
     );
   });
 
@@ -87,12 +89,12 @@ describe("POST /api/jobs timeZone", () => {
       expect(res.status, JSON.stringify(timeZone)).toBe(201);
     }
     expect(m.brainStartAudit).toHaveBeenCalledTimes(6);
-    for (const call of m.brainStartAudit.mock.calls) expect(call).toEqual(["audit today's calls", undefined]);
+    for (const call of m.brainStartAudit.mock.calls) expect(call).toEqual(["audit today's calls", undefined, undefined, "verified-session"]);
   });
 
   it("without a zone the call is unchanged", async () => {
     expect((await audit({ query: "audit today's calls" })).status).toBe(201);
-    expect(m.brainStartAudit).toHaveBeenCalledWith("audit today's calls", undefined);
+    expect(m.brainStartAudit).toHaveBeenCalledWith("audit today's calls", undefined, undefined, "verified-session");
   });
 });
 

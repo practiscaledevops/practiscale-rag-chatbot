@@ -20,3 +20,26 @@ it('denies callers without audit capability',async()=>{m.cap.mockReturnValue(fal
 
 import {isCallResearchJob} from '@/lib/historical-audit';
 it('preserves scoped creative call research without turning an ordinary script brief into an audit',()=>{expect(isCallResearchJob('Analyze all Assisted Living calls by Kate Melody and create a video script')).toBe(true);expect(isCallResearchJob('Write all ten video scripts. Do not analyze any calls.')).toBe(false);expect(isCallResearchJob('Analyze the latest 30 high ticket calls and create a video')).toBe(true);});
+
+it('routes company-wide 11-call and latest 1000-call research with the verified user session',async()=>{
+ for(const query of ['Analyse the last 11 company-wide low-ticket calls and write a short coaching plan. Use verified recording times only.','Analyze the latest 1000 company-wide calls and write a coaching plan']){
+  expect(isCallResearchJob(query)).toBe(true);
+  expect((await POST(req({query,action:'preview'}))).status).toBe(200);
+ }
+ expect(m.historical).toHaveBeenCalledTimes(2);expect(m.legacy).not.toHaveBeenCalled();
+ for(const call of m.historical.mock.calls)expect(call[2]).toBe('verified-session');
+});
+
+it('trusts the explicit job protocol instead of text classification and preserves follow-up history',async()=>{
+ const history=[{role:'user',content:'Analyze my last 30 calls and write a 5 minute video'},{role:'assistant',content:'Which consultant?'},{role:'user',content:'Use all Assisted Living calls by Kate Melody on December 8 instead. Keep the video.'}];
+ const requestId='b67c0cf0-1530-4a16-bef1-b945bf3fc402';
+ expect((await POST(req({query:'Use those instead',action:'start',requestId,history}))).status).toBe(200);
+ expect(m.historical.mock.calls[0][1]).toMatchObject({action:'start',requestId,history});
+ expect(m.historical.mock.calls[0][2]).toBe('verified-session');expect(m.legacy).not.toHaveBeenCalled();
+});
+
+it('also forwards the current session when a genuine legacy audit takes the older route',async()=>{
+ m.legacy.mockResolvedValue({id:'legacy',title:'Audit'});
+ expect((await POST(req({query:'Audit yesterday’s calls'}))).status).toBe(201);
+ expect(m.legacy).toHaveBeenCalledWith('Audit yesterday’s calls',undefined,undefined,'verified-session');
+});

@@ -11,6 +11,7 @@ export interface ResearchRun {
   query?: string;
   preparing?: boolean;
   hidden?: boolean;
+  history?: {role:'user'|'assistant'|'system';content:string;createdAt?:string}[];
 }
 
 export function researchOriginMatches(run: ResearchRun, message: {id:string;content:string}, userIndex: number): boolean {

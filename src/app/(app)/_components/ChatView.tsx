@@ -984,7 +984,7 @@ export function ChatView({
     const turns=messagesRef.current.filter(message=>message.role==='user');
     const origin=[...turns].reverse().find(message=>isCallResearchJob(message.content)||isHistoricalAudit(message.content))??turns.at(-1);
     if(!origin)return;
-    const run:ResearchRun={id:crypto.randomUUID(),requestId:crypto.randomUUID(),title:'Preparing authorized selection',query,preparing:true,startedAt:Date.now(),userId,conversationId:chatId,originTurnId:origin.id,originText:origin.content,originUserIndex:turns.indexOf(origin)};
+    const run:ResearchRun={id:crypto.randomUUID(),requestId:crypto.randomUUID(),title:'Preparing authorized selection',query,history:recentHistory(messagesRef.current),preparing:true,startedAt:Date.now(),userId,conversationId:chatId,originTurnId:origin.id,originText:origin.content,originUserIndex:turns.indexOf(origin)};
     setAudits(previous=>{
       const existing=previous.find(row=>researchOriginMatches(row,origin,turns.indexOf(origin)));
       if(existing&&!(existing.preparing&&existing.hidden&&existing.query!==query))return previous;
@@ -2273,7 +2273,7 @@ export function ChatView({
                             </div>
                           )}
                           {canDeepAudit&&audits.filter(run=>!run.hidden&&researchOriginMatches(run,m,messages.slice(0,idx+1).filter(message=>message.role==='user').length-1)).map(run=><div key={run.requestId??run.id} className="mt-4" aria-label="Analysis for this request">
-                            {run.preparing?<HistoricalAuditDialog query={run.query??run.originText??run.title} requestId={run.requestId} conversationId={activeConversationId??chatId} originTurnId={run.originTurnId} timeZone={effectiveTimeZone(readPrefs())}
+                            {run.preparing?<HistoricalAuditDialog history={run.history??recentHistory(messagesRef.current)} query={run.query??run.originText??run.title} requestId={run.requestId} conversationId={activeConversationId??chatId} originTurnId={run.originTurnId} timeZone={effectiveTimeZone(readPrefs())}
                               onClose={()=>setAudits(previous=>previous.map(row=>row.id===run.id?{...row,hidden:true}:row))}
                               onClarification={(question,answer)=>{
                                 setAudits(previous=>previous.filter(row=>row.id!==run.id));

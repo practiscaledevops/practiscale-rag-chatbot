@@ -27,6 +27,8 @@ vi.mock("@/lib/ratelimit", () => ({ rateLimit: () => null }));
 vi.mock("@/lib/demo/mode", () => ({ isDemo: () => false }));
 vi.mock("@/lib/demo/brain", () => ({ demoExtract: vi.fn() }));
 
+vi.mock('@/lib/supabase-server',()=>({createSupabaseServerClient:async()=>({auth:{getSession:async()=>({data:{session:{access_token:'verified-session'}}})}})}));
+
 import { POST as startJob } from "@/app/api/jobs/route";
 import { POST as uploadAttachment } from "@/app/api/attachments/route";
 import { POST as compact } from "@/app/api/compact/route";
@@ -92,7 +94,7 @@ describe("POST /api/jobs", () => {
     m.getSessionProfile.mockResolvedValueOnce(profile([...BASE, "data.transcript", "jobs.deep_audit"]));
     const res = await startJob(jsonRequest("/api/jobs", { query: "audit last week's calls" }));
     expect(res.status).toBe(201);
-    expect(m.brainStartAudit).toHaveBeenCalledWith("audit last week's calls", undefined);
+    expect(m.brainStartAudit).toHaveBeenCalledWith("audit last week's calls", undefined, undefined, "verified-session");
   });
 });
 
