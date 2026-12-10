@@ -1,4 +1,5 @@
 "use client";
+import {recoverSavedReply,recoveryTarget,type RecoveryTarget} from '@/lib/saved-reply-recovery';
 import { visibleAnswerText } from "@/lib/answer-display";
 import {canRefreshHourlyAppointments} from '@/lib/report-actions';
 import { readResearchRuns, visibleResearchRuns, researchStorageKey, researchOriginMatches, upsertResearchResult, type ResearchRun } from '@/lib/research-runs';
@@ -751,6 +752,13 @@ export function ChatView({
   const isEditingPrompt = promptEdit !== null;
   const composerValue = promptEdit?.text ?? input;
   const busy = status === "submitted" || status === "streaming";
+  const recoveryEpochRef=useRef(0);
+  const savedRecoveryTargetRef=useRef<RecoveryTarget|null>(null);
+  const previousRecoveryBusyRef=useRef(false);
+  const attemptedRecoveryErrorRef=useRef<Error|null>(null);
+  const [recoveredStreamError,setRecoveredStreamError]=useState<Error|null>(null);
+  const [savedReplyRestored,setSavedReplyRestored]=useState(false);
+  const displayError=error&&error!==recoveredStreamError?error:undefined;
   const reportFailure = !busy && (data ?? []).some(e => e && typeof e === "object" && "type" in e && e.type === "report_error");
   const researchOffer = [...(data ?? [])].reverse().find(e => e && typeof e === "object" && "type" in e && e.type === "research_job_offer") as {query?:string}|undefined;
   const lastUserMessage = [...messages].reverse().find((message) => message.role === "user");
@@ -1438,6 +1446,7 @@ export function ChatView({
     if (compactingRef.current) return;
     stickRef.current = true;
     setData(undefined);
+    recoveryEpochRef.current++;
     reload({ body: chatBody });
   }, [reload, chatBody, setData]);
 
@@ -1450,6 +1459,7 @@ export function ChatView({
       setSelection(opt);
       stickRef.current = true;
       setData(undefined);
+      recoveryEpochRef.current++;
       reload({ body: { ...chatBody, model: value, tier: value } });
     },
     [options, setSelection, reload, setData, chatBody]
@@ -1517,6 +1527,7 @@ export function ChatView({
     setSelection(rec);
     stickRef.current = true;
     setData(undefined);
+    recoveryEpochRef.current++;
     reload({ body: { ...chatBody, model: rec.value, tier: rec.value } });
   }, [setSelection, reload, setData, chatBody]);
   const freshTake = useCallback((kind: "angle" | "format" | "example") => {
@@ -1525,6 +1536,7 @@ export function ChatView({
       : kind === "format" ? "Use a distinctly different structure and format from the previous draft, while preserving the task."
       : "Use a different verified example from the evidence if available. If none is available, say so and offer a clearly labelled hypothetical; never invent a real case.";
     stickRef.current = true; setData(undefined);
+    recoveryEpochRef.current++;
     reload({ body: { ...chatBody, ...(kind === "format" ? { outputType: "answer" } : {}), creative: { ...creativeSettings, freshness: "fresh", messageInstructions: `${creativeSettings.messageInstructions}\n${instruction}`.slice(-2000) } } });
   }, [busy, reload, setData, chatBody, creativeSettings]);
 
@@ -1535,6 +1547,7 @@ export function ChatView({
       if (!content || busy || compactingRef.current) return;
       stickRef.current = true;
       setData(undefined);
+      recoveryEpochRef.current++;
       void append({ role: "user", content }, { body: chatBody });
     },
     [busy, append, chatBody, setData]
@@ -1552,6 +1565,7 @@ export function ChatView({
 
       // The edited turn replaces the old prompt and its reply. Wait for the
       // new history to reach the hook before submitting the replacement.
+      recoveryEpochRef.current++;
       setEditingId(null);
       setMessages(messages.slice(0, idx));
       stickRef.current = true;
@@ -1586,6 +1600,7 @@ export function ChatView({
   // Stop the answer — whichever instance started it (this view, an earlier
   // one, or a background runner) — and hold any queued turns for the user.
   const stopAnswer = useCallback(() => {
+    recoveryEpochRef.current++;
     setQueuePaused(chatId, true);
     stop();
     abortChat(chatId);
@@ -1957,7 +1972,7 @@ export function ChatView({
   const lastMsg = messages[lastIndex];
   const emptyOutput =
     !busy &&
-    !error &&
+    !displayError &&
     !!lastMsg &&
     lastMsg.role === "assistant" &&
     !displayedContent(lastMsg).trim();
@@ -2109,6 +2124,33 @@ export function ChatView({
     if(next!==messagesRef.current){messagesRef.current=next;setData(undefined);setMessages(next);void persistMessages(next);}
     setReadyResearch({});
   },[readyResearch,busy,compacting,setMessages,setData,persistMessages,audits,userId,chatId]);
+
+  const recoveryViewRef=useRef({chatId,conversationId:activeConversationId,blocked:false});
+  recoveryViewRef.current={chatId,conversationId:activeConversationId??conversationIdRef.current,blocked:busy||compacting||!!promptEdit||!!editingId||!!pendingSend||queue.length>0};
+  useEffect(()=>{
+    if(busy){
+      const target=recoveryTarget(chatId,activeConversationId??conversationIdRef.current,messagesRef.current,recoveryEpochRef.current);
+      if(target&&(!previousRecoveryBusyRef.current||savedRecoveryTargetRef.current?.userId!==target.userId)){savedRecoveryTargetRef.current=target;attemptedRecoveryErrorRef.current=null;setRecoveredStreamError(null);}
+      previousRecoveryBusyRef.current=true;setSavedReplyRestored(false);return;
+    }
+    previousRecoveryBusyRef.current=false;
+    const target=savedRecoveryTargetRef.current;
+    if(status!=='error'||!error||attemptedRecoveryErrorRef.current===error||!target||recoveryViewRef.current.blocked)return;
+    attemptedRecoveryErrorRef.current=error;
+    const controller=new AbortController();
+    void recoverSavedReply({target,signal:controller.signal,current:()=>({
+      ...recoveryViewRef.current,epoch:recoveryEpochRef.current,messages:messagesRef.current,
+      blocked:recoveryViewRef.current.blocked||!mountedRef.current||compactingRef.current||getChatSession(chatId).inflight||getChatSession(chatId).preparing||getChatSession(chatId).queue.length>0,
+    }),apply:next=>{
+      if(controller.signal.aborted)return;
+      const restored=next as Message[],answer=restored.at(-1)!;
+      messagesRef.current=restored;recordFinished(chatId,answer.id,answer.content);noteSavedThread(chatId,restored);
+      setMessages(restored);setData(undefined);setRecoveredStreamError(error);setSavedReplyRestored(true);
+      // The owned answer already exists on the server. Do not POST history,
+      // retry generation, add usage, or automatically resume a paused queue.
+    }});
+    return()=>controller.abort();
+  },[status,error,busy,chatId,activeConversationId,compacting,promptEdit,editingId,pendingSend,queue.length,setMessages,setData]);
 
   const suggestions: Suggestion[] = (MODE_SUGGESTIONS[mode] ?? SUGGESTIONS).slice(0, 3);
 
@@ -2525,7 +2567,7 @@ export function ChatView({
 
                 {!busy && canRefreshAppointments && (
                   <div className="mt-4 flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
-                    <Button variant="secondary" size="sm" onClick={()=>{setData(undefined);reload({body:{...chatBody,refreshSource:true}});}}><RefreshCw size={14} />Refresh from GHL</Button>
+                    <Button variant="secondary" size="sm" onClick={()=>{recoveryEpochRef.current++;setData(undefined);reload({body:{...chatBody,refreshSource:true}});}}><RefreshCw size={14} />Refresh from GHL</Button>
                     <span>Runs a new complete scan. This can take longer than the saved report.</span>
                   </div>
                 )}
@@ -2535,13 +2577,14 @@ export function ChatView({
                     <Button variant="secondary" size="sm" className="mt-2" onClick={regenerate}><RefreshCw size={14} />Retry report</Button>
                   </div>
                 )}
-                {error && !promptEdit && (
+                {savedReplyRestored&&!displayError&&<p role="status" className="mt-4 text-xs text-muted-foreground">Saved reply restored after the connection was interrupted.</p>}
+                {displayError && !promptEdit && (
                   <div
                     role="alert"
                     className="mt-5 flex flex-col gap-1.5 rounded-xl border border-danger/30 bg-danger/10 px-3.5 py-2.5 text-[13px] text-danger"
                   >
                     <span className="font-medium">Couldn’t generate a response.</span>
-                    <p className="text-danger/90">{friendlyError(error)}</p>
+                    <p className="text-danger/90">{friendlyError(displayError)}</p>
                     <div className="mt-0.5 flex flex-wrap gap-2">
                       <Button variant="secondary" size="sm" onClick={regenerate}>
                         <RefreshCw size={14} />
