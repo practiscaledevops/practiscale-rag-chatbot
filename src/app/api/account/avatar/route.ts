@@ -33,7 +33,6 @@ import {
 } from "@/lib/avatar";
 
 export const runtime = "nodejs";
-export const preferredRegion = ["sin1"];
 export const dynamic = "force-dynamic";
 
 /** Per-user ceiling on avatar writes (per instance — see lib/ratelimit). */

@@ -17,7 +17,6 @@ import { notify } from "@/lib/notifications";
 import { REVIEW_ACTIONS, APPROVAL_STATUS_LABEL, type ApprovalItem, type ApprovalStatus } from "@/lib/approvals";
 
 export const runtime = "nodejs";
-export const preferredRegion = ["sin1"];
 export const dynamic = "force-dynamic";
 
 const notEnabled = (msg: string) => /approvals/i.test(msg);

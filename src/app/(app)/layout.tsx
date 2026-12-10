@@ -16,7 +16,6 @@ import { loadWorkspaceSettings } from "@/lib/settings";
 import { loadAvatarUrl } from "@/lib/avatar";
 import { AppChrome, type Project } from "@/components/AppChrome";
 // Pin this route group to Singapore (co-located with Supabase + the Brain).
-export const preferredRegion = ["sin1"];
 
 /**
  * Authenticated shell for every route in the (app) group. Enforces auth

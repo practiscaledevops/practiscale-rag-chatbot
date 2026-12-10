@@ -15,7 +15,6 @@ import { rateLimit } from "@/lib/ratelimit";
 import { isDemo } from "@/lib/demo/mode";
 
 export const runtime = "nodejs";
-export const preferredRegion = ["sin1"];
 // Must cover the Brain's transcription time for a couple of minutes of audio.
 export const maxDuration = 120;
 

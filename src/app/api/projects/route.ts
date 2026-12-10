@@ -24,7 +24,6 @@ import { createSupabaseServerClient } from "@/lib/supabase-server";
 import { isDemo } from "@/lib/demo/mode";
 
 export const runtime = "nodejs";
-export const preferredRegion = ["sin1"];
 export const dynamic = "force-dynamic";
 
 const PROJECT_COLUMNS = "id, name, system_prompt, created_at";

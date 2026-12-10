@@ -3,7 +3,6 @@ import {z} from 'zod';
 import {createSupabaseServiceClient} from '@/lib/supabase-server';
 
 export const runtime='nodejs';
-export const preferredRegion=['sin1'];
 export const maxDuration=15;
 
 const identity=z.union([z.object({userId:z.string().uuid()}).strict(),z.object({email:z.string().email().max(320)}).strict()]);

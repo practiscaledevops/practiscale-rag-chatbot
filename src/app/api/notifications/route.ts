@@ -11,7 +11,6 @@ import { getUser } from "@/lib/auth";
 import { createSupabaseServerClient } from "@/lib/supabase-server";
 
 export const runtime = "nodejs";
-export const preferredRegion = ["sin1"];
 export const dynamic = "force-dynamic";
 
 const notEnabled = (msg: string) => /notifications/i.test(msg);

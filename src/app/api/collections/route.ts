@@ -18,7 +18,6 @@ import { accessFromProfile, allowedSourceTypes, hasCapability, SENSITIVE_SOURCE_
 import { scopesForAccess } from "@/lib/knowledge-scopes";
 
 export const runtime = "nodejs";
-export const preferredRegion = ["sin1"];
 export const dynamic = "force-dynamic";
 
 export async function GET() {

@@ -5,7 +5,6 @@ import { loadConversations } from "@/lib/conversations-read";
 import { loadProjectFiles } from "@/lib/project-files";
 import { ProjectClient } from "./ProjectClient";
 
-export const preferredRegion = ["sin1"];
 export const dynamic = "force-dynamic";
 
 /**

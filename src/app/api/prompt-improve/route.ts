@@ -6,7 +6,6 @@ import { after } from "next/server";
 import { recordUsageEvent } from "@/lib/usage";
 import { loadWorkspaceSettings } from "@/lib/settings";
 export const maxDuration = 120;
-export const preferredRegion = ["sin1"];
 const schema = z.object({ prompt: z.string().trim().min(3).max(6000) });
 export async function POST(req: Request) {
   const p = await getSessionProfile();

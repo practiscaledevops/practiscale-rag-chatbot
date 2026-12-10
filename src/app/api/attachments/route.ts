@@ -46,7 +46,6 @@ import {
 } from "@/lib/attachments-shared";
 
 export const runtime = "nodejs";
-export const preferredRegion = ["sin1"];
 // Must cover the Brain's extraction timeout (120s) for a long voice note.
 export const maxDuration = 120;
 

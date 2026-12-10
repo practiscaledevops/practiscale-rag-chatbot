@@ -36,7 +36,6 @@ import { isoOrUndefined, rowTimestamps } from "@/lib/message-times";
 import { replaceConversationMessages } from "@/lib/replace-messages";
 
 export const runtime = "nodejs";
-export const preferredRegion = ["sin1"];
 // Reads/writes the session cookie, so this route is always dynamic.
 export const dynamic = "force-dynamic";
 

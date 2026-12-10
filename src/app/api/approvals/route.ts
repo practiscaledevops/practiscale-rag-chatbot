@@ -14,7 +14,6 @@ import { rateLimit } from "@/lib/ratelimit";
 import type { ApprovalItem, ApprovalStatus } from "@/lib/approvals";
 
 export const runtime = "nodejs";
-export const preferredRegion = ["sin1"];
 export const dynamic = "force-dynamic";
 
 /** Per-user ceiling on submissions (per instance — see lib/ratelimit). */

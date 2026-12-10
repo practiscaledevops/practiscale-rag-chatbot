@@ -7,7 +7,6 @@ import { timeZoneOrUndefined } from "@/lib/timezone";
 import { rateLimit } from "@/lib/ratelimit";
 
 export const runtime = "nodejs";
-export const preferredRegion = ["sin1"];
 export const maxDuration = 30;
 const schema = z.object({
   query: z.string().trim().min(1).max(8000), version: z.string().max(128).optional(),

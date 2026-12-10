@@ -16,7 +16,6 @@ import { accessFromProfile, allowedSourceTypes } from "@/lib/access";
 import { brainRetrieveDebug } from "@/lib/brain";
 
 export const runtime = "nodejs";
-export const preferredRegion = ["sin1"];
 export const dynamic = "force-dynamic";
 
 export async function POST(req: Request) {

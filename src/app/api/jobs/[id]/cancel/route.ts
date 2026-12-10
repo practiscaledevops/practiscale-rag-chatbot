@@ -4,7 +4,6 @@ import { createSupabaseServerClient } from '@/lib/supabase-server';
 import { brainCancelJob, BrainRequestError } from '@/lib/brain';
 
 export const runtime = 'nodejs';
-export const preferredRegion = ['sin1'];
 export async function POST(req: Request, ctx: {params: Promise<{id: string}>}) {
   const profile = await getSessionProfile();
   if (!profile) return Response.json({error:'Unauthorized'}, {status:401});

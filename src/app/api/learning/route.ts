@@ -12,7 +12,6 @@ import { rateLimit } from "@/lib/ratelimit";
 import { isDemo } from "@/lib/demo/mode";
 
 export const runtime = "nodejs";
-export const preferredRegion = ["sin1"];
 export const maxDuration = 60;
 
 /** Per-user ceiling on learning saves (per instance — see lib/ratelimit). */

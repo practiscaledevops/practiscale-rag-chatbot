@@ -22,7 +22,6 @@ import { isoOrUndefined } from "@/lib/message-times";
 import { timeZoneOrUndefined } from "@/lib/timezone";
 
 export const runtime = "nodejs";
-export const preferredRegion = ["sin1"];
 export const maxDuration = 120;
 
 /** Most recent turns a caller may send along with the audit request. */

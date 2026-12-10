@@ -13,7 +13,6 @@ import { isDemo } from "@/lib/demo/mode";
 import { demoLearningList } from "@/lib/demo/brain";
 
 export const runtime = "nodejs";
-export const preferredRegion = ["sin1"];
 export const dynamic = "force-dynamic";
 
 const CACHE_HEADERS = { "cache-control": "private, max-age=15" };

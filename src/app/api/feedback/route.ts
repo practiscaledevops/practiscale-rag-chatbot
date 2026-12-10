@@ -13,7 +13,6 @@ import { notifyAdmins } from "@/lib/notifications";
 import { rateLimit } from "@/lib/ratelimit";
 
 export const runtime = "nodejs";
-export const preferredRegion = ["sin1"];
 export const dynamic = "force-dynamic";
 
 /** Per-user ceiling on ratings (per instance — see lib/ratelimit). */

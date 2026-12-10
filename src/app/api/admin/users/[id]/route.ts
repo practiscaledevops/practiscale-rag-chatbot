@@ -37,7 +37,6 @@ import {
 import { fetchCapabilityManifest } from "@/lib/capabilities";
 
 export const runtime = "nodejs";
-export const preferredRegion = ["sin1"];
 export const dynamic = "force-dynamic";
 
 const patchSchema = z

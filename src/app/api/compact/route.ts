@@ -24,7 +24,6 @@ import { isDemo } from "@/lib/demo/mode";
 import { timeZoneOrUndefined } from "@/lib/timezone";
 
 export const runtime = "nodejs";
-export const preferredRegion = ["sin1"];
 // Must cover brainCompact's timeout (110s): summarizing is one model call.
 export const maxDuration = 120;
 

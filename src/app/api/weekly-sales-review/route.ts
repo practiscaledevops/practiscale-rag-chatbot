@@ -9,7 +9,6 @@ import { lastCompletedMonday, reviewTimeZone, weekEnd, type WeeklySalesReview } 
 import { canOpenWeeklySalesReview, weeklySalesReviewEnabled } from "@/lib/weekly-sales-review-access";
 
 export const runtime = "nodejs";
-export const preferredRegion = ["sin1"];
 export const maxDuration = 120;
 
 const headers = { "Cache-Control": "private, no-store" };

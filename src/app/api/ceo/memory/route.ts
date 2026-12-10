@@ -14,7 +14,6 @@ import { getCeoMemory, setCeoMemory } from "@/lib/ceo-memory";
 import { audit } from "@/lib/audit";
 
 export const runtime = "nodejs";
-export const preferredRegion = ["sin1"];
 export const dynamic = "force-dynamic";
 
 /** The signed-in user, if they hold "app.executive_memory" (+ a CEO mode). */

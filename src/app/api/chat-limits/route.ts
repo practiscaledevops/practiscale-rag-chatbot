@@ -14,7 +14,6 @@ import { DEFAULT_CHAT_LIMITS, loadWorkspaceSettings } from "@/lib/settings";
 import { isDemo } from "@/lib/demo/mode";
 
 export const runtime = "nodejs";
-export const preferredRegion = ["sin1"];
 // Reads the session cookie and reflects live settings, so always dynamic.
 export const dynamic = "force-dynamic";
 

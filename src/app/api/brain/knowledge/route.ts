@@ -16,7 +16,6 @@ import { isDemo } from "@/lib/demo/mode";
 import { demoKnowledgeList } from "@/lib/demo/brain";
 
 export const runtime = "nodejs";
-export const preferredRegion = ["sin1"];
 export const dynamic = "force-dynamic";
 
 /** Short private cache: the map is browsed interactively; the data changes slowly. */
