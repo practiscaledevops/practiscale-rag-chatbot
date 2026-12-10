@@ -1,4 +1,5 @@
 "use client";
+import { selectedCallsLabel } from "@/lib/answer-display";
 import { useEffect, useRef, useState } from 'react';
 import { researchRequestWithRecovery } from '@/lib/research-recovery';
 import { parseOptions } from '@/lib/chat-format';
@@ -87,7 +88,7 @@ export function HistoricalAuditDialog({ query, timeZone, onClose, onStarted, req
         <div><h2  className="text-lg font-semibold">Preparing your call analysis</h2><p className="mt-1 text-sm text-muted-foreground">Your request and deliverables are preserved.</p></div>
       </div>
       <div role="status" aria-live="polite" className="mt-5 rounded-xl border border-border bg-surface-muted/40 p-4">
-        <p className="flex items-center gap-2 text-sm">{preview ? <CheckCircle2 size={16} className="text-accent" /> : error?<AlertTriangle size={16}/>:<Loader2 size={16} className="animate-spin" />}{preview ? preview.calls.toLocaleString() + ' authorized calls selected' : error?'Call selection has not been confirmed.':'Checking the call selection…'}</p>
+        <p className="flex items-center gap-2 text-sm">{preview ? <CheckCircle2 size={16} className="text-accent" /> : error?<AlertTriangle size={16}/>:<Loader2 size={16} className="animate-spin" />}{preview ? selectedCallsLabel(preview.calls) : error?'Call selection has not been confirmed.':'Checking the call selection…'}</p>
         {recovery&&<p className="mt-3 text-sm text-muted-foreground">{recovery}</p>}
         {busy && !recovery && <p className="mt-3 flex items-center gap-2 text-sm"><Loader2 size={16} className="animate-spin text-accent" />Saving tasks and starting analysis…</p>}
       </div>

@@ -1,4 +1,5 @@
 "use client";
+import { answerWordCount } from "@/lib/answer-display";
 import { useEffect, useState } from "react";
 import { Modal } from "@/components/Modal";
 import { Button } from "@/components/Button";
@@ -86,7 +87,8 @@ export default function CreativeStudio({ open, onClose, value, onChange, draft, 
   </Modal>;
 }
 
-export function GenerationReceipt({ receipt }: { receipt: Record<string, unknown> }) {
+export function GenerationReceipt({ receipt, answerText }: { receipt: Record<string, unknown>; answerText?: string }) {
+  const words=answerWordCount(receipt.words,answerText);
   if (receipt.mode === "background workflow") return <div role="status" className="mt-3 rounded-xl border border-border p-3 text-sm text-muted-foreground">Preparing the authorized call selection in the saved workflow. Processing capacity is allocated automatically. Analysis findings appear after the selected transcripts have been processed and verified.</div>;
   const warnings = Array.isArray(receipt.warnings) ? receipt.warnings.filter((s): s is string => typeof s === "string") : [];
   const actualModel = typeof receipt.model === 'string' ? receipt.model : null;
@@ -107,7 +109,7 @@ export function GenerationReceipt({ receipt }: { receipt: Record<string, unknown
   const unavailableReports = Array.isArray(receipt.unavailableReports)
     ? receipt.unavailableReports.filter((value): value is string => typeof value === 'string' && value.trim().length > 0) : [];
   return <details className="mt-3 rounded-xl border border-border p-3 text-xs text-muted-foreground">
-    <summary className="cursor-pointer font-medium">Answer details · {String(receipt.words ?? 0)} words · {String(receipt.evidenceDocuments ?? 0)} source documents{sourceReports.length > 0 ? ` · ${sourceReports.length} live Payroll ${sourceReports.length === 1 ? 'report' : 'reports'}` : ''}{typeof receipt.overlapPercent === 'number' ? ` · ${receipt.overlapPercent}% wording overlap` : ''}</summary>
+    <summary className="cursor-pointer font-medium">Answer details · {words===undefined?'Word count unavailable':words+' words'} · {String(receipt.evidenceDocuments ?? 0)} source documents{sourceReports.length > 0 ? ` · ${sourceReports.length} live Payroll ${sourceReports.length === 1 ? 'report' : 'reports'}` : ''}{typeof receipt.overlapPercent === 'number' ? ` · ${receipt.overlapPercent}% wording overlap` : ''}</summary>
     <div className="mt-2 space-y-1">
       <p>Model: {String(receipt.model)} · Mode: {String(receipt.mode)}</p>
       {selectedModel && actualModel && selectedModel !== actualModel && <p>Selected writer: {selectedModel}; quality repair: {repairModel}.</p>}

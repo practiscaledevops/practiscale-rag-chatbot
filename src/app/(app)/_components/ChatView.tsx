@@ -1,4 +1,5 @@
 "use client";
+import { visibleAnswerText } from "@/lib/answer-display";
 import {canRefreshHourlyAppointments} from '@/lib/report-actions';
 import { readResearchRuns, researchStorageKey, researchOriginMatches, hasResearchResult, type ResearchRun } from '@/lib/research-runs';
 import { SavedAnalyses } from './SavedAnalyses';
@@ -2286,7 +2287,7 @@ export function ChatView({
                       );
                     }
 
-                    const shownContent = displayedContent(m);
+                    const shownContent = visibleAnswerText(displayedContent(m));
                     const { text, options: choices } = parseOptions(shownContent);
                     if (streamingThis && waitingForText) return null;
                     const previous = messages[idx - 1];
@@ -2476,7 +2477,7 @@ export function ChatView({
                               </div>
                             )}
                             {idx === lastIndex && !busy && generationReceipt && (
-                              <GenerationReceipt receipt={generationReceipt} />
+                              <GenerationReceipt receipt={generationReceipt} answerText={text} />
                             )}
                           </div>
                         </article>
