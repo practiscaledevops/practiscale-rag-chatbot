@@ -21,6 +21,7 @@ interface Progress {
     failed_tasks: number;
     result: unknown;
     finished_at: string | null;
+    started_at?: string | null;
   };
   tasks: { idx: number; label: string; status: string }[];
 }
@@ -34,7 +35,7 @@ interface ResearchResult {
 
 const DONE = new Set(["completed", "partial", "failed", "canceled"]);
 
-export function JobProgress({ jobId, title, onDismiss,onUseResult,onRetry }: { jobId: string; title: string; onDismiss?: () => void;onUseResult?:(request:string,answer:string,jobId:string)=>void;onRetry?:(request:string)=>void }) {
+export function JobProgress({ jobId, title, onDismiss,onUseResult,onRetry,onCompleted }: { jobId: string; title: string; onDismiss?: () => void;onUseResult?:(request:string,answer:string,jobId:string)=>void;onCompleted?:(request:string,answer:string,jobId:string)=>void;onRetry?:(request:string)=>void }) {
   const [p, setP] = useState<Progress | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [checking,setChecking]=useState(false);
@@ -44,6 +45,9 @@ export function JobProgress({ jobId, title, onDismiss,onUseResult,onRetry }: { j
   const [detailsBusy,setDetailsBusy]=useState(false);
   const [detailsError,setDetailsError]=useState<string|null>(null);
   const detailsRequest=useRef<AbortController|null>(null);
+  const [stopping,setStopping]=useState(false);
+  const [stopNotice,setStopNotice]=useState('');
+  const attached=useRef<string|null>(null);
 
   useEffect(() => {
     let active=true;
@@ -88,6 +92,26 @@ export function JobProgress({ jobId, title, onDismiss,onUseResult,onRetry }: { j
   const identity=jobId+':'+(job?.status??'')+':'+(job?.finished_at??'');
   const reportsLoaded=details?.identity===identity;
   const result=reportsLoaded?details.result:summary;
+  const activeTask=p?.tasks.find(task=>task.status==='running');
+  const activeLabel=activeTask?.label.toLowerCase()??'';
+  const phase=/verif|checking.*answer|review.*draft/.test(activeLabel)?'Checking answer':/writ|compos|draft/.test(activeLabel)?'Writing':/semantic|canonical|concern|group/.test(activeLabel)?'Reviewing concerns':/read call|transcript|segment/.test(activeLabel)?'Reading calls':'Processing';
+  useEffect(()=>{
+    if(job?.status!=='completed'||!summary?.deliverable||!onCompleted||attached.current===jobId)return;
+    attached.current=jobId;
+    onCompleted(summary.request??title,summary.deliverable,jobId);
+  },[job?.status,summary?.deliverable,summary?.request,jobId,title,onCompleted]);
+  async function stopAgent(){
+    if(stopping||!job||DONE.has(job.status))return;
+    setStopping(true);setStopNotice('');
+    try{
+      const response=await fetch(`/api/jobs/${encodeURIComponent(jobId)}/cancel`,{method:'POST',signal:AbortSignal.timeout(30_000)});
+      const data=await response.json();
+      if(!response.ok||data.job?.id!==jobId)throw Error(data.error??'Stop could not be confirmed.');
+      setStopNotice(data.job.status==='canceled'?'Stopped. A provider request already in flight may finish; no subsequent processing phases will start.':'This analysis has already finished. Checking its saved result.');
+      setRefresh(value=>value+1);
+    }catch(error){setStopNotice(error instanceof Error?error.message:'Stop could not be confirmed. Check saved progress before retrying.');}
+    finally{setStopping(false);}
+  }
   async function loadDetails(){
     if(!job||detailsBusy||reportsLoaded)return;
     const cancel=new AbortController();detailsRequest.current?.abort();detailsRequest.current=cancel;
@@ -133,6 +157,7 @@ export function JobProgress({ jobId, title, onDismiss,onUseResult,onRetry }: { j
           </p>
         </div>
         {!finished && !error && <Loader2 size={16} className="mr-1.5 shrink-0 animate-spin text-muted-foreground" />}
+        {job&&!finished&&<button type="button" disabled={stopping} onClick={()=>void stopAgent()} className="rounded-lg border border-border px-3 py-1.5 text-xs disabled:opacity-50">{stopping?'Stopping…':'Stop agent'}</button>}
         {(finished || error) && onDismiss && (
           <button
             type="button"
@@ -144,6 +169,8 @@ export function JobProgress({ jobId, title, onDismiss,onUseResult,onRetry }: { j
           </button>
         )}
       </div>
+      {stopNotice&&<p role="status" className="mt-2 text-xs text-muted-foreground">{stopNotice}</p>}
+      {!finished&&activeTask&&<div className="mt-3 rounded-lg bg-accent/5 p-3" role="status"><p className="text-sm font-medium">{phase}</p><p className="mt-1 whitespace-pre-wrap break-words text-xs text-muted-foreground">{activeTask.label}</p></div>}
 
       {error&&job&&<p className="mt-2 text-xs text-muted-foreground">Showing the last saved status: {savedJobStatusLabel(job.status,summary?.coverage,summary?.totalCalls)}. A connection error does not establish whether background work has stopped.</p>}
       {checkedAt&&<p className="mt-2 text-xs text-muted-foreground">Status checked <time dateTime={checkedAt}>{new Date(checkedAt).toLocaleTimeString()}</time></p>}
@@ -172,7 +199,7 @@ export function JobProgress({ jobId, title, onDismiss,onUseResult,onRetry }: { j
               ) : (
                 <CircleDashed size={14} className="shrink-0" />
               )}
-              <span className="truncate">{t.label}</span>
+              <span className={t.status==='running'?'whitespace-pre-wrap break-words':'truncate'}>{t.label}</span>
             </li>
           ))}
           {p.tasks.length > 12 && <li className="pl-5 text-xs text-muted-foreground">+{p.tasks.length - 12} more…</li>}
@@ -180,7 +207,8 @@ export function JobProgress({ jobId, title, onDismiss,onUseResult,onRetry }: { j
       )}
 
       {finished&&result?.selectionLimitation&&<p className="mt-3 text-sm text-muted-foreground">{result.selectionLimitation}</p>}
-      {finished&&result?.deliverable&&<div className="mt-4"><Markdown content={result.deliverable}/></div>}
+      {finished&&result?.deliverable&&!onCompleted&&<div className="mt-4"><Markdown content={result.deliverable}/></div>}
+      {finished&&result?.deliverable&&onCompleted&&<p className="mt-3 text-sm text-accent">Completed result is available in this chat for follow-ups.</p>}
       {finished&&result?.deliverable&&onUseResult&&<button type="button" className="mt-3 rounded-lg border border-border px-3 py-2 text-sm" onClick={()=>onUseResult(result.request??title,result.deliverable!,jobId)}>Continue with this result in chat</button>}
       {finished&&result?.deliverableError&&<p role="alert" className="mt-3 text-sm text-danger">{result.deliverableError}</p>}
       {finished&&job?.status!=='completed'&&<p className="mt-3 text-sm text-warning">This saved job is not currently running. Its evidence is retained. Checking status does not restart analysis.</p>}

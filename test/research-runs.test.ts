@@ -1,5 +1,5 @@
-import { expect, it } from 'vitest';
-import { readResearchRuns, researchStorageKey } from '@/lib/research-runs';
+import { expect, it, vi } from 'vitest';
+import { hasResearchResult, readResearchRuns, researchStorageKey, researchOriginMatches, readAuthorizedSavedAnalyses } from '@/lib/research-runs';
 
 it('isolates saved analyses by both signed-in user and chat', () => {
   const now = Date.now();
@@ -9,6 +9,22 @@ it('isolates saved analyses by both signed-in user and chat', () => {
   expect(readResearchRuns(raw,'ceo','new-chat',now)).toEqual([]);
   expect(researchStorageKey('ceo','chat-51')).not.toBe(researchStorageKey('ceo','chat-80'));
   expect(researchStorageKey('ceo','chat-51')).not.toBe(researchStorageKey('staff','chat-51'));
+});
+
+it('reveals saved titles only after the current user is authorized for that exact job',async()=>{
+  const own='11111111-1111-4111-8111-111111111111',denied='22222222-2222-4222-8222-222222222222',wrong='33333333-3333-4333-8333-333333333333';
+  const fetcher=vi.fn().mockResolvedValueOnce(Response.json({job:{id:own,title:'Authorized title'}})).mockResolvedValueOnce(Response.json({error:'Denied'},{status:403})).mockResolvedValueOnce(Response.json({job:{id:own,title:'Wrong job response'}}));
+  expect(await readAuthorizedSavedAnalyses([own,own,denied,wrong,'invalid'],fetcher)).toEqual([{id:own,title:'Authorized title'}]);
+  expect(fetcher).toHaveBeenCalledTimes(3);
+});
+
+it('anchors progress to the original user turn even after persisted message IDs change',()=>{
+  const run={id:'job',title:'analysis',startedAt:1,userId:'ceo',conversationId:'chat',originTurnId:'before-save',originText:'Analyze my last 51 calls',originUserIndex:0};
+  expect(researchOriginMatches(run,{id:'database-id',content:run.originText},0)).toBe(true);
+  expect(researchOriginMatches(run,{id:'other',content:run.originText},1)).toBe(false);
+  expect(researchOriginMatches(run,{id:'other',content:'Company-wide calls'},0)).toBe(false);
+  expect(hasResearchResult([{content:'Script\n\n[Completed research job: job]'}],'job')).toBe(true);
+  expect(hasResearchResult([{content:'[Completed research job: other]'}],'job')).toBe(false);
 });
 
 it('fails closed for malformed storage or absent owner identity', () => {

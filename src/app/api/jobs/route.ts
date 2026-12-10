@@ -37,6 +37,8 @@ const jobBodySchema = z.object({
   maxBudgetUsd:z.number().positive().max(1000).optional(),
   budgetMode:z.enum(['automatic']).optional(),
   requestId:z.string().uuid().optional(),
+  conversationId:z.string().uuid().optional(),
+  originTurnId:z.string().min(1).max(128).optional(),
   query: z.string().trim().min(1).max(24000),
   history: z
     .array(
@@ -93,7 +95,11 @@ export async function POST(req: Request) {
      if(!hasCapability(accessFromProfile(profile),'data.transcript'))return Response.json({error:'Transcript access is required for historical analysis.'},{status:403});
      const sb=await createSupabaseServerClient();const session=await sb.auth.getSession();const token=session.data.session?.access_token;
      if(!token)return Response.json({error:'Sign in again to authorize historical records.'},{status:401});
-     return Response.json(await brainHistoricalAudit(query,{action:parsed.data.action,maxBudgetUsd:parsed.data.maxBudgetUsd,budgetMode:parsed.data.budgetMode,requestId:parsed.data.requestId},token,timeZone));
+     if(parsed.data.conversationId){
+       const owned=await sb.from('conversations').select('id').eq('id',parsed.data.conversationId).eq('user_id',profile.userId).maybeSingle();
+       if(owned.error||!owned.data)return Response.json({error:'This chat is unavailable or belongs to another account.'},{status:403});
+     }
+     return Response.json(await brainHistoricalAudit(query,{action:parsed.data.action,maxBudgetUsd:parsed.data.maxBudgetUsd,budgetMode:parsed.data.budgetMode,requestId:parsed.data.requestId,conversationId:parsed.data.conversationId,originTurnId:parsed.data.originTurnId},token,timeZone));
     }
     // The zone is passed only when there is one (else the Brain's default applies).
     const job = timeZone ? await brainStartAudit(query, history, timeZone) : await brainStartAudit(query, history);

@@ -350,6 +350,16 @@ export async function brainJobProgress(id: string,token?:string,options:{view?:'
   return json;
 }
 
+export async function brainCancelJob(id: string, token: string, signal?: AbortSignal) {
+  const response = await fetch(`${BRAIN_URL}/api/v1/jobs/${encodeURIComponent(id)}/cancel`, {
+    method: 'POST', headers: {...authHeaders(), 'x-chatbot-user-token': token},
+    signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(30_000)]) : AbortSignal.timeout(30_000), cache: 'no-store',
+  });
+  const data = await response.json();
+  if (!response.ok || !data.job) throw new BrainRequestError(response.status, data.error ?? 'Could not stop the saved analysis.');
+  return data;
+}
+
 /** Upper bound for one compaction (a model call over up to 200 turns). */
 export const COMPACT_TIMEOUT_MS = 110_000;
 
@@ -819,7 +829,7 @@ export async function brainRetrieveDebug(
   };
 }
 
-export async function brainHistoricalAudit(query:string,options:{action:'preview'|'start';maxBudgetUsd?:number;budgetMode?:'automatic';requestId?:string},token:string,timeZone?:string){
+export async function brainHistoricalAudit(query:string,options:{action:'preview'|'start';maxBudgetUsd?:number;budgetMode?:'automatic';requestId?:string;conversationId?:string;originTurnId?:string},token:string,timeZone?:string){
  const response=await fetch(BRAIN_URL+'/api/v1/jobs',{method:'POST',headers:{...authHeaders(),'x-chatbot-user-token':token},body:JSON.stringify({query,...options,...timeZoneField(timeZone)}),signal:AbortSignal.timeout(110000)});
  const data=await response.json();if(!response.ok)throw new BrainRequestError(response.status,data.error??'Could not plan historical audit');return data;
 }

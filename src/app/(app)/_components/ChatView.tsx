@@ -1,7 +1,8 @@
 "use client";
 import {canRefreshHourlyAppointments} from '@/lib/report-actions';
-import { readResearchRuns, researchStorageKey, type ResearchRun } from '@/lib/research-runs';
-import {isHistoricalAudit} from '@/lib/historical-audit';
+import { readResearchRuns, researchStorageKey, researchOriginMatches, hasResearchResult, type ResearchRun } from '@/lib/research-runs';
+import { SavedAnalyses } from './SavedAnalyses';
+import {isHistoricalAudit,isCallResearchJob} from '@/lib/historical-audit';
 import {HistoricalAuditDialog} from './HistoricalAuditDialog';
 
 
@@ -658,14 +659,18 @@ export function ChatView({
   // progress card. Persisted in localStorage so the cards SURVIVE navigation
   // (the job runs server-side regardless); retained for 30 days so a historical
   // analysis remains accessible across multi-day processing and reloads.
-  const [audits, setAudits] = useState<ResearchRun[]>(() => {
-    if (typeof window === 'undefined') return [];
-    try { return readResearchRuns(localStorage.getItem(researchStorageKey(userId, chatId)), userId, chatId); } catch { return []; }
-  });
-  useEffect(() => {
-    if (!userId) return;
-    try { localStorage.setItem(researchStorageKey(userId, chatId), JSON.stringify(audits.slice(0, 20))); } catch { /* storage unavailable */ }
-  }, [audits, userId, chatId]);
+  const [audits, setAudits] = useState<ResearchRun[]>([]);
+  const [loadedResearchScope,setLoadedResearchScope]=useState<string|null>(null);
+  const researchScope=researchStorageKey(userId,chatId);
+  useEffect(()=>{
+    let saved:ResearchRun[]=[];
+    try{saved=readResearchRuns(localStorage.getItem(researchScope),userId,chatId);}catch{/* storage unavailable */}
+    setAudits(saved);setLoadedResearchScope(researchScope);
+  },[researchScope,userId,chatId]);
+  useEffect(()=>{
+    if(!userId||loadedResearchScope!==researchScope)return;
+    try{localStorage.setItem(researchScope,JSON.stringify(audits.slice(0,20)));}catch{/* storage unavailable */}
+  },[audits,userId,researchScope,loadedResearchScope]);
 
   const chatBody = useMemo(
     () => ({
@@ -972,18 +977,35 @@ export function ChatView({
   // end-of-turn save; each writes the full list it was handed. A failed save is
   // shown (never swallowed); the next save retries with the full list.
   const [saveError, setSaveError] = useState<string | null>(null);
-  const [historicalRequest,setHistoricalRequest]=useState<string|null>(null);
-  const openedResearchOffer = useRef<string | null>(null);
-  const researchMessageId = messages.at(-1)?.role === "assistant" ? messages.at(-1)?.id : null;
-  useEffect(() => {
-    if (busy || !canDeepAudit || !researchOffer?.query || !researchMessageId || generationReceipt?.mode !== "background workflow") return;
-    const offerId = chatId + ":" + researchMessageId;
-    if (openedResearchOffer.current === offerId) return;
-    openedResearchOffer.current = offerId;
-    setHistoricalRequest(researchOffer.query);
-  }, [busy, canDeepAudit, researchOffer?.query, researchMessageId, generationReceipt?.mode, chatId]);
+  const researchMessageId = messages.at(-1)?.role === 'assistant' ? messages.at(-1)?.id : null;
+  const setHistoricalRequest = useCallback((query: string | null) => {
+    if (!query || !userId || loadedResearchScope!==researchScope) return;
+    const turns=messagesRef.current.filter(message=>message.role==='user');
+    const origin=[...turns].reverse().find(message=>isCallResearchJob(message.content)||isHistoricalAudit(message.content))??turns.at(-1);
+    if(!origin)return;
+    const run:ResearchRun={id:crypto.randomUUID(),requestId:crypto.randomUUID(),title:'Preparing authorized selection',query,preparing:true,startedAt:Date.now(),userId,conversationId:chatId,originTurnId:origin.id,originText:origin.content,originUserIndex:turns.indexOf(origin)};
+    setAudits(previous=>{
+      const existing=previous.find(row=>researchOriginMatches(row,origin,turns.indexOf(origin)));
+      if(existing&&!(existing.preparing&&existing.hidden&&existing.query!==query))return previous;
+      const next=[...previous.filter(row=>row!==existing),run];
+      try{localStorage.setItem(researchStorageKey(userId,chatId),JSON.stringify(next));}catch{/* mounted request still retains idempotency */}
+      return next;
+    });
+  },[userId,chatId,loadedResearchScope,researchScope]);
+  useEffect(()=>{
+    if(busy||!canDeepAudit||!researchMessageId)return;
+    if(researchOffer?.query&&generationReceipt?.mode==='background workflow')setHistoricalRequest(researchOffer.query);
+    else if(generationReceipt?.mode==='Analysis coverage'){
+      const lastUser=[...messages].reverse().find(message=>message.role==='user');
+      if(lastUser&&isHistoricalAudit(lastUser.content))setHistoricalRequest(lastUser.content);
+    }
+  },[busy,canDeepAudit,researchOffer?.query,researchMessageId,generationReceipt?.mode,setHistoricalRequest,messages]);
   // A deep audit that couldn't start while an answer was streaming.
   const [auditError, setAuditError] = useState<string | null>(null);
+  const [readyResearch,setReadyResearch]=useState<Record<string,string>>({});
+  const queueResearchResult=useCallback((_request:string,answer:string,jobId:string)=>{
+    setReadyResearch(previous=>previous[jobId]===answer?previous:{...previous,[jobId]:answer});
+  },[]);
   const saveChainRef = useRef<Promise<void>>(Promise.resolve());
   const persistMessages = useCallback(
     (list: Message[]) => {
@@ -995,6 +1017,7 @@ export function ChatView({
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [selection.tier, fullContent]
   );
+
 
   async function saveList(list: Message[]) {
     const toSave = list.filter((m) => ROLES_TO_PERSIST.has(m.role));
@@ -1197,7 +1220,7 @@ export function ChatView({
   // --- Auto-scroll (only when the user is already near the bottom) --------
   const scrollRef = useRef<HTMLDivElement>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
-  const jobProgressRef = useRef<HTMLDivElement>(null);
+  const jobProgressRef = useRef<HTMLElement>(null);
   const stickRef = useRef(true);
   // `atBottom` mirrors stickRef as state, so the "Jump to latest" pill can show
   // when the user scrolls up while a response streams below.
@@ -1261,58 +1284,6 @@ export function ChatView({
     if (uploading || compactingRef.current) return;
     if (!hasText && ready.length === 0) return;
     setAuditError(null);
-    const t = input.trim().toLowerCase();
-    // An audit phrase starts a background job only for users with
-    // "jobs.deep_audit"; anyone else's message is sent as a normal chat turn.
-    if(canDeepAudit&&hasText&&isHistoricalAudit(input.trim())){setHistoricalRequest(input.trim());return;}
-    const isDeepAudit =
-      canDeepAudit &&
-      hasText &&
-      (t.includes("deep audit") ||
-        t.includes("full audit") ||
-        t.includes("thorough audit") ||
-        t.includes("detailed audit") ||
-        t.includes("audit all") ||
-        t.includes("audit every") ||
-        t.includes("audit each") ||
-        ((t.includes("all") || t.includes("every")) && t.includes("read") && t.includes("transcript")));
-    // Deep-audit phrases start their background job right away — never queued,
-    // even while an answer streams.
-    if (isDeepAudit) {
-      const query = input.trim();
-      setInput("");
-      const auditFailed = (text: string) => {
-        // Never from a view that has left: its hook's messages are stale and
-        // share the chat's cache entry (an append would overwrite the thread).
-        if (!mountedRef.current) return;
-        // Mid-answer, an assistant note appended now would start a second
-        // request in this chat; say it beside the composer instead.
-        if (busyRef.current) setAuditError(text);
-        else void append({ role: "assistant", content: text }, { body: chatBody });
-      };
-      void (async () => {
-        try {
-          const res = await fetch("/api/jobs", {
-            method: "POST",
-            headers: { "content-type": "application/json" },
-            // Recent turns (and any compaction summary) so "audit them" inherits
-            // the filters discussed earlier, e.g. "yesterday's calls".
-            body: JSON.stringify({
-              query,
-              history: recentHistory(messagesRef.current),
-              timeZone: effectiveTimeZone(readPrefs()),
-            }),
-          });
-          const json = (await res.json().catch(() => ({}))) as { job?: { id: string; title: string }; error?: string };
-          const jb = json.job;
-          if (res.ok && jb) setAudits((prev) => [{ id: jb.id, title: jb.title, startedAt: Date.now(), userId, conversationId: chatId }, ...prev]);
-          else auditFailed(json.error ? `I couldn't start that audit: ${json.error}` : "I couldn't start that audit.");
-        } catch {
-          auditFailed("I couldn't start that audit (network error).");
-        }
-      })();
-      return;
-    }
     const payload: ChatAttachment[] = ready.map((a) => ({ name: a.name, text: a.text as string }));
     // The user message this turn sends (a default naming the files when there's
     // no question), reused as the title/first turn when pre-creating a new thread.
@@ -2115,12 +2086,27 @@ export function ChatView({
     </>
   );
 
+  useEffect(()=>{
+    if(busy||compacting||!Object.keys(readyResearch).length)return;
+    let next=messagesRef.current;
+    for(const [jobId,answer] of Object.entries(readyResearch)){
+      const marker='[Completed research job: '+jobId+']';
+      if(!hasResearchResult(next,jobId))next=[...next,{id:crypto.randomUUID(),role:'assistant' as const,content:answer+'\n\n'+marker}];
+    }
+    if(next!==messagesRef.current){messagesRef.current=next;setMessages(next);void persistMessages(next);}
+    setReadyResearch({});
+  },[readyResearch,busy,compacting,setMessages,persistMessages]);
+
   const suggestions: Suggestion[] = (MODE_SUGGESTIONS[mode] ?? SUGGESTIONS).slice(0, 3);
 
   return (
     <div className="flex h-full flex-col bg-background">
-      {historicalRequest&&<HistoricalAuditDialog query={historicalRequest} timeZone={effectiveTimeZone(readPrefs())} onClose={()=>setHistoricalRequest(null)} onStarted={job=>{setAudits(prev=>[{id:job.id,title:job.title,startedAt:Date.now(),userId,conversationId:chatId},...prev]);setHistoricalRequest(null);setInput('');}}/>}
-      {!busy&&canDeepAudit&&researchOffer?.query&&<button type="button" onClick={()=>setHistoricalRequest(researchOffer.query!)} className="mx-auto my-3 block rounded-xl border border-border bg-accent-soft px-4 py-3 text-sm">Open saved analysis and writing workflow</button>}
+      {canDeepAudit&&<SavedAnalyses runs={audits} onAttach={job=>{
+        const turns=messagesRef.current.filter(message=>message.role==='user');
+        const origin=turns.at(-1)??{id:crypto.randomUUID(),role:'user' as const,content:'Continue saved analysis: '+job.title};
+        if(!turns.length){const next=[...messagesRef.current,origin];messagesRef.current=next;setMessages(next);void persistMessages(next);}
+        setAudits(previous=>[...previous.filter(row=>row.id!==job.id),{id:job.id,title:job.title,startedAt:Date.now(),userId,conversationId:chatId,originTurnId:origin.id,originText:origin.content,originUserIndex:Math.max(0,turns.length-1)}]);
+      }}/>}
       {isCeoMode && <CeoMemoryModal open={memoryOpen} onClose={() => setMemoryOpen(false)} />}
       <ApprovalSubmitModal
         open={!!approvalFor}
@@ -2226,7 +2212,7 @@ export function ChatView({
           <div className="flex min-w-0 flex-1 flex-col">
             <div ref={scrollRef} onScroll={onScroll} onCopy={onThreadCopy} className="flex-1 overflow-y-auto">
               <div className={cn(THREAD_COL, "pb-6 pt-5 sm:pt-9")}>
-                <ul className="space-y-7 sm:space-y-9">
+                <ul ref={jobProgressRef as React.RefObject<HTMLUListElement>} className="space-y-7 sm:space-y-9">
                   {messages.map((m, idx) => {
                     if (editingPromptIndex >= 0 && idx > editingPromptIndex) return null;
                     const time = hydrated ? messageTime(m) : null;
@@ -2282,6 +2268,16 @@ export function ChatView({
                               <UserAvatar name={firstName} avatarUrl={avatarUrl} size={28} className="mt-0.5" />
                             </div>
                           )}
+                          {canDeepAudit&&audits.filter(run=>!run.hidden&&researchOriginMatches(run,m,messages.slice(0,idx+1).filter(message=>message.role==='user').length-1)).map(run=><div key={run.requestId??run.id} className="mt-4" aria-label="Analysis for this request">
+                            {run.preparing?<HistoricalAuditDialog query={run.query??run.originText??run.title} requestId={run.requestId} conversationId={activeConversationId??chatId} originTurnId={run.originTurnId} timeZone={effectiveTimeZone(readPrefs())}
+                              onClose={()=>setAudits(previous=>previous.map(row=>row.id===run.id?{...row,hidden:true}:row))}
+                              onClarification={(question,answer)=>{
+                                setAudits(previous=>previous.filter(row=>row.id!==run.id));
+                                const next:Message[]=[...messagesRef.current,{id:crypto.randomUUID(),role:'assistant',content:question}];messagesRef.current=next;setMessages(next);void persistMessages(next);setData(undefined);setPendingSend({text:answer,attachments:[]});
+                              }}
+                              onStarted={job=>setAudits(previous=>previous.map(row=>row.id===run.id?{...row,id:job.id,title:job.title,preparing:false}:row))}/>
+                            :<JobProgress jobId={run.id} title={run.title} onCompleted={queueResearchResult} onUseResult={queueResearchResult} onDismiss={()=>setAudits(previous=>previous.filter(row=>row.id!==run.id))}/>} 
+                          </div>)}
                         </li>
                       );
                     }
@@ -2507,25 +2503,6 @@ export function ChatView({
                     </li>
                   )}
                 </ul>
-
-                {/* Keep background progress below the thread, newest job last. */}
-                {canDeepAudit && audits.length > 0 && (
-                  <div ref={jobProgressRef} className="mt-7 space-y-3 sm:mt-9" aria-label="Background analysis progress">
-                    {[...audits].reverse().map((a) => (
-                      <JobProgress
-                        key={a.id}
-                        jobId={a.id}
-                        title={a.title}
-                        onRetry={setHistoricalRequest}
-                        onUseResult={(request,answer,jobId)=>{
-                          const next:Message[]=[...messagesRef.current,{id:crypto.randomUUID(),role:'user',content:request},{id:crypto.randomUUID(),role:'assistant',content:answer+'\n\n[Completed research job: '+jobId+']'}];
-                          setMessages(next);void persistMessages(next);focusComposer();
-                        }}
-                        onDismiss={() => setAudits((prev) => prev.filter((x) => x.id !== a.id))}
-                      />
-                    ))}
-                  </div>
-                )}
 
                 {!busy && canRefreshAppointments && (
                   <div className="mt-4 flex flex-wrap items-center gap-3 text-xs text-muted-foreground">

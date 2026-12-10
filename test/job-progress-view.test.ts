@@ -37,3 +37,14 @@ it('does not let an abandoned poll overwrite another job after cleanup',async()=
  expect(m.setters[0]).not.toHaveBeenCalled();
  expect(fetcher.mock.calls[0][1].signal.aborted).toBe(true);
 });
+
+it('shows Stop only for an active job and attaches a completed deliverable once',()=>{
+ m.progress={...partial(),job:{...partial().job,status:'running'}};
+ expect(render()).toContain('Stop agent');
+ m.index=0;m.effects=[];m.progress={...partial(),job:{...partial().job,status:'completed',result:{request:'Brief',deliverable:'Verified script'}}};
+ const completed=vi.fn();
+ renderToStaticMarkup(createElement(JobProgress,{jobId:'saved',title:'Call research',onCompleted:completed}));
+ expect(m.effects).toHaveLength(2);m.effects[1]();m.effects[1]();
+ expect(completed).toHaveBeenCalledOnce();
+ expect(completed).toHaveBeenCalledWith('Brief','Verified script','saved');
+});

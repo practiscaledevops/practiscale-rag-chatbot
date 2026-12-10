@@ -10,10 +10,28 @@ export interface ResearchRun {
   requestId?: string;
   query?: string;
   preparing?: boolean;
+  hidden?: boolean;
 }
 
 export function researchOriginMatches(run: ResearchRun, message: {id:string;content:string}, userIndex: number): boolean {
   return run.originTurnId === message.id || (run.originUserIndex === userIndex && run.originText === message.content);
+}
+
+export function hasResearchResult(messages: readonly {content:string}[], jobId: string): boolean {
+  return messages.some(message=>message.content.includes('[Completed research job: '+jobId+']'));
+}
+
+export async function readAuthorizedSavedAnalyses(ids: readonly string[], fetcher: typeof fetch = fetch): Promise<Array<{id:string;title:string}>> {
+  const unique=[...new Set(ids)].filter(id=>/^[a-f0-9-]{36}$/i.test(id)).slice(0,20);
+  const rows=await Promise.all(unique.map(async id=>{
+    try{
+      const response=await fetcher('/api/jobs/'+encodeURIComponent(id),{cache:'no-store',signal:AbortSignal.timeout(15_000)});
+      if(!response.ok)return null;
+      const data=await response.json();
+      return data.job?.id===id&&typeof data.job.title==='string'?{id,title:data.job.title}:null;
+    }catch{return null;}
+  }));
+  return rows.filter((row):row is {id:string;title:string}=>row!==null);
 }
 
 export function researchStorageKey(userId: string, conversationId: string): string {

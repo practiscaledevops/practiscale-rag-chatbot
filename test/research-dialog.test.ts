@@ -16,6 +16,17 @@ it('prepares an authorized analysis without a spend form or extra approval', () 
  expect(html).not.toContain('<form');
  expect(html).not.toContain('audit-budget');
  expect(html).not.toContain('Start analysis');
+ expect(html).not.toContain('aria-modal');
+ expect(html).not.toContain('fixed inset-0');
+});
+
+it('uses the persisted request id after a remount rather than creating a paid duplicate',async()=>{
+ const fetcher=vi.fn().mockResolvedValueOnce(Response.json({preview:{calls:51}})).mockResolvedValueOnce(Response.json({job:{id:'existing',title:'Saved'}}));
+ vi.stubGlobal('fetch',fetcher);
+ const requestId='c9d45c54-5372-466c-8a7f-89a24c4b99d2';
+ renderToStaticMarkup(createElement(HistoricalAuditDialog,{query:'Analyze 51 calls',timeZone:undefined,requestId,conversationId:'chat',originTurnId:'turn',onClose:()=>{},onStarted:()=>{}}));
+ effects[0]();await vi.waitFor(()=>expect(fetcher).toHaveBeenCalledTimes(2));
+ expect(JSON.parse(fetcher.mock.calls[1][1].body)).toMatchObject({requestId,conversationId:'chat',originTurnId:'turn'});
 });
 
 function mount(onStarted=vi.fn()) {

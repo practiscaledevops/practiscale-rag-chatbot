@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useRef, useState } from 'react';
+import { parseOptions } from '@/lib/chat-format';
 import { AlertTriangle, CheckCircle2, Loader2 } from 'lucide-react';
 
 interface ResearchPreview {
@@ -9,19 +10,24 @@ interface ResearchPreview {
   selectionLimitation?: string;
 }
 
-export function HistoricalAuditDialog({ query, timeZone, onClose, onStarted }: {
+export function HistoricalAuditDialog({ query, timeZone, onClose, onStarted, requestId: savedRequestId, conversationId, originTurnId, onClarification }: {
+  requestId?: string;
+  conversationId?: string;
+  originTurnId?: string;
+  onClarification?: (question: string, answer: string) => void;
   query: string;
   timeZone: string | undefined;
   onClose: () => void;
   onStarted: (job: { id: string; title: string }) => void;
 }) {
+  const [other, setOther] = useState('');
   const [effectiveQuery, setEffectiveQuery] = useState(query);
   const [selectionNeeded, setSelectionNeeded] = useState(false);
   const [preview, setPreview] = useState<ResearchPreview | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [retry, setRetry] = useState(0);
-  const [initialRequestId] = useState(() => crypto.randomUUID());
+  const [initialRequestId] = useState(() => savedRequestId ?? crypto.randomUUID());
   const requestId = useRef(initialRequestId);
   const started = useRef(false);
   const onStartedRef = useRef(onStarted);
@@ -39,7 +45,7 @@ export function HistoricalAuditDialog({ query, timeZone, onClose, onStarted }: {
       try {
         const response = await fetch('/api/jobs', {
           method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ query: effectiveQuery, timeZone, action: 'preview' }), signal: AbortSignal.any([cancel.signal,AbortSignal.timeout(60_000)]),
+          body: JSON.stringify({ query: effectiveQuery, timeZone, action: 'preview', conversationId, originTurnId }), signal: AbortSignal.any([cancel.signal,AbortSignal.timeout(60_000)]),
         });
         const data = await response.json();
         if (cancel.signal.aborted) return;
@@ -57,7 +63,7 @@ export function HistoricalAuditDialog({ query, timeZone, onClose, onStarted }: {
         // lets a retry find the same saved job after a response is interrupted.
         const startResponse = await fetch('/api/jobs', {
           method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ query: effectiveQuery, timeZone, action: 'start', budgetMode: 'automatic', requestId: requestId.current }),
+          body: JSON.stringify({ query: effectiveQuery, timeZone, action: 'start', budgetMode: 'automatic', requestId: requestId.current, conversationId, originTurnId }),
           signal: AbortSignal.any([cancel.signal,AbortSignal.timeout(115_000)]),
         });
         const result = await startResponse.json();
@@ -76,20 +82,11 @@ export function HistoricalAuditDialog({ query, timeZone, onClose, onStarted }: {
     return () => cancel.abort();
   }, [effectiveQuery, timeZone, retry]);
 
-  function keyboard(event: React.KeyboardEvent<HTMLElement>) {
-    if (event.key === 'Escape') { event.preventDefault(); onClose(); }
-    if (event.key !== 'Tab') return;
-    const nodes = Array.from(event.currentTarget.querySelectorAll<HTMLElement>('button:not(:disabled),a[href]'));
-    const first = nodes[0], last = nodes.at(-1);
-    if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last?.focus(); }
-    else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first?.focus(); }
-  }
-
-  return <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-    <section onKeyDown={keyboard} role="dialog" aria-modal="true" aria-labelledby="historical-audit-title" className="w-full max-w-lg rounded-2xl border border-border bg-background p-6 shadow-xl">
+  const clarification = parseOptions(error);
+  return <section role="region" aria-label="Preparing call analysis" className="mt-4 w-full rounded-2xl border border-border bg-background p-5">
       <div className="flex items-start gap-3">
         <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-accent/10 text-accent">{error ? <AlertTriangle size={20} /> : <Loader2 size={20} className="animate-spin" />}</span>
-        <div><h2 id="historical-audit-title" className="text-lg font-semibold">Preparing your call analysis</h2><p className="mt-1 text-sm text-muted-foreground">Your request and deliverables are preserved.</p></div>
+        <div><h2  className="text-lg font-semibold">Preparing your call analysis</h2><p className="mt-1 text-sm text-muted-foreground">Your request and deliverables are preserved.</p></div>
       </div>
       <div role="status" aria-live="polite" className="mt-5 rounded-xl border border-border bg-surface-muted/40 p-4">
         <p className="flex items-center gap-2 text-sm">{preview ? <CheckCircle2 size={16} className="text-accent" /> : error?<AlertTriangle size={16}/>:<Loader2 size={16} className="animate-spin" />}{preview ? preview.calls.toLocaleString() + ' authorized calls selected' : error?'Call selection has not been confirmed.':'Checking the call selection…'}</p>
@@ -102,13 +99,16 @@ export function HistoricalAuditDialog({ query, timeZone, onClose, onStarted }: {
         requestId.current = crypto.randomUUID();
         setEffectiveQuery(query + '\nSelection policy: verified recording times only; exclude calls without verified recording times.');
       }}>Use calls with verified recording times only</button>}
+      {clarification.options.length > 0 && onClarification && <div className="mt-3 space-y-2" aria-label="Clarify call selection">
+        <div className="flex flex-wrap gap-2">{clarification.options.map(option => <button key={option} type="button" className="rounded-lg border border-border px-3 py-2 text-sm" onClick={() => onClarification(clarification.text, option)}>{option}</button>)}</div>
+        <form onSubmit={event => { event.preventDefault(); if(other.trim())onClarification(clarification.text, other.trim()); }} className="flex gap-2"><input aria-label="Other answer" placeholder="Other — write your answer" value={other} onChange={event=>setOther(event.target.value)} className="min-w-0 flex-1 rounded-lg border border-border bg-background px-3 py-2 text-sm"/><button disabled={!other.trim()} className="rounded-lg border border-border px-3 py-2 text-sm">Send</button></form>
+      </div>}
       <div className="mt-5 flex items-center justify-between gap-3">
         <p className="text-xs text-muted-foreground">No GHL records are changed.</p>
         <div className="flex gap-2">
-          <button autoFocus type="button" onClick={onClose} className="rounded-lg border border-border px-4 py-2 text-sm">Close</button>
+          <button type="button" onClick={onClose} className="rounded-lg border border-border px-4 py-2 text-sm">Hide preparation</button>
           {error && !selectionNeeded && <button type="button" onClick={() => setRetry(value => value + 1)} className="rounded-lg bg-accent px-4 py-2 text-sm text-white">Retry analysis</button>}
         </div>
       </div>
-    </section>
-  </div>;
+  </section>;
 }
