@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { jobCompletionPercent } from '@/lib/job-progress';
+import { jobCompletionPercent, visibleJobTasks } from '@/lib/job-progress';
 
 it('does not display a completed task queue as completed transcript analysis', () => {
   expect(jobCompletionPercent(true, 100, {analyzedCalls: 0, snapshotCalls: 51})).toBe(0);
@@ -12,4 +12,16 @@ it('keeps running task progress and clamps invalid or empty coverage', () => {
   expect(jobCompletionPercent(true, 100)).toBe(100);
   expect(jobCompletionPercent(true, 100, {analyzedCalls: 0, snapshotCalls: 0})).toBe(0);
   expect(jobCompletionPercent(false, Infinity)).toBe(0);
+});
+
+it('keeps the final active writer visible after 51 readers complete without mutating order',()=>{
+  const tasks=Array.from({length:52},(_,idx)=>({idx,status:idx===51?'running':'completed',label:idx===51?'Verifying the script':'Reader'}));
+  expect(visibleJobTasks(tasks)[0].label).toBe('Verifying the script');
+  expect(visibleJobTasks(tasks)).toHaveLength(12);
+  expect(tasks[0].idx).toBe(0);
+});
+
+it('shows a queued recovery before completed work while retaining call order within states',()=>{
+  const tasks=[{idx:0,status:'completed'},{idx:2,status:'queued'},{idx:1,status:'queued'}];
+  expect(visibleJobTasks(tasks).map(t=>t.idx)).toEqual([1,2,0]);
 });

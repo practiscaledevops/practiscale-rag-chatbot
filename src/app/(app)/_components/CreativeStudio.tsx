@@ -95,5 +95,37 @@ export function GenerationReceipt({ receipt }: { receipt: Record<string, unknown
   const verification = receipt.verificationUsage && typeof receipt.verificationUsage === 'object' && !Array.isArray(receipt.verificationUsage)
     ? receipt.verificationUsage as Record<string, unknown> : null;
   const verificationModel = typeof verification?.model === 'string' ? verification.model : null;
-  return <details className="mt-3 rounded-xl border border-border p-3 text-xs text-muted-foreground"><summary className="cursor-pointer font-medium">Answer details · {String(receipt.words ?? 0)} words · {String(receipt.evidenceDocuments ?? 0)} source documents{typeof receipt.overlapPercent === "number" ? ` · ${receipt.overlapPercent}% wording overlap` : ""}</summary><div className="mt-2 space-y-1"><p>Model: {String(receipt.model)} · Mode: {String(receipt.mode)}</p>{selectedModel && actualModel && selectedModel !== actualModel && <p>Selected writer: {selectedModel}; quality repair: {repairModel}.</p>}{verificationModel && verificationModel !== actualModel && <p>Verification model: {verificationModel}.</p>}<p>Evidence: {String(receipt.evidenceChunks)} chunks. Citation IDs: {String(receipt.validCitations)} valid, {String(receipt.invalidCitations)} invalid. Citation ID checks do not prove that every claim is supported.</p>{receipt.creative === true && <p>Compared with {String(receipt.draftsCompared)} prior draft excerpts ({String(receipt.memoryScope)}). {receipt.revised ? "Repeated wording was revised before delivery." : ""} {receipt.targetWords ? `Word target: ${receipt.targetWords}.` : ""} Overlap measures shared five-word phrases, not global originality.</p>}<p>Layers: {Array.isArray(receipt.layers) && receipt.layers.length ? receipt.layers.join(" → ") : "Workspace and project defaults"}. Faithfulness: {String(receipt.faithfulness)}.</p>{warnings.map((w, i) => <p key={i} className="text-warning">{w}</p>)}</div></details>;
+  const sourceReports = Array.isArray(receipt.sourceReports) ? receipt.sourceReports.flatMap(value => {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return [];
+    const row = value as Record<string, unknown>;
+    if (typeof row.report !== 'string' || !row.report.trim()) return [];
+    return [{ report: row.report, from: typeof row.from === 'string' ? row.from : null,
+      through: typeof row.through === 'string' ? row.through : null,
+      fetchedAt: typeof row.fetchedAt === 'string' ? row.fetchedAt : null,
+      dateBasis: typeof row.dateBasis === 'string' ? row.dateBasis : null }];
+  }) : [];
+  const unavailableReports = Array.isArray(receipt.unavailableReports)
+    ? receipt.unavailableReports.filter((value): value is string => typeof value === 'string' && value.trim().length > 0) : [];
+  return <details className="mt-3 rounded-xl border border-border p-3 text-xs text-muted-foreground">
+    <summary className="cursor-pointer font-medium">Answer details · {String(receipt.words ?? 0)} words · {String(receipt.evidenceDocuments ?? 0)} source documents{sourceReports.length > 0 ? ` · ${sourceReports.length} live Payroll ${sourceReports.length === 1 ? 'report' : 'reports'}` : ''}{typeof receipt.overlapPercent === 'number' ? ` · ${receipt.overlapPercent}% wording overlap` : ''}</summary>
+    <div className="mt-2 space-y-1">
+      <p>Model: {String(receipt.model)} · Mode: {String(receipt.mode)}</p>
+      {selectedModel && actualModel && selectedModel !== actualModel && <p>Selected writer: {selectedModel}; quality repair: {repairModel}.</p>}
+      {verificationModel && verificationModel !== actualModel && <p>Verification model: {verificationModel}.</p>}
+      {sourceReports.length > 0 && <section aria-label="Live Payroll reports" className="space-y-2 rounded-lg border border-border p-2">
+        <p className="font-medium">Live Payroll reports · separate from indexed source documents</p>
+        <ul className="space-y-2">{sourceReports.map((report, index) => <li key={report.report + ':' + index}>
+          <p className="font-medium">{report.report}</p>
+          {report.from && report.through && <p>Period: {report.from} through {report.through}</p>}
+          {report.fetchedAt && <p>Source checked: <time dateTime={report.fetchedAt}>{report.fetchedAt}</time></p>}
+          {report.dateBasis && <p>Date basis: {report.dateBasis}</p>}
+        </li>)}</ul>
+      </section>}
+      {unavailableReports.length > 0 && <p className="text-warning">Unavailable reports: {unavailableReports.join(', ')}.</p>}
+      <p>Evidence: {String(receipt.evidenceChunks)} chunks. Citation IDs: {String(receipt.validCitations)} valid, {String(receipt.invalidCitations)} invalid. Citation ID checks do not prove that every claim is supported.</p>
+      {receipt.creative === true && <p>Compared with {String(receipt.draftsCompared)} prior draft excerpts ({String(receipt.memoryScope)}). {receipt.revised ? 'Repeated wording was revised before delivery.' : ''} {receipt.targetWords ? `Word target: ${receipt.targetWords}.` : ''} Overlap measures shared five-word phrases, not global originality.</p>}
+      <p>Layers: {Array.isArray(receipt.layers) && receipt.layers.length ? receipt.layers.join(' → ') : 'Workspace and project defaults'}. Faithfulness: {String(receipt.faithfulness)}.</p>
+      {warnings.map((warning, index) => <p key={index} className="text-warning">{warning}</p>)}
+    </div>
+  </details>;
 }

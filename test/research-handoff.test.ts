@@ -28,3 +28,15 @@ it('discloses the selected writer, actual quality repair and separate verificati
   expect(html).toContain('Verification model: independent-judge.');
   expect(html).toContain('240 words');
 });
+
+it('distinguishes live Payroll reports from indexed documents and retains source dates and unavailable reports', () => {
+  const html = renderToStaticMarkup(createElement(GenerationReceipt, {receipt:{mode:'analysis',model:'writer',evidenceDocuments:0,evidenceChunks:0,sourceReports:[{report:'performance',from:'2026-11-01',through:'2026-11-30',fetchedAt:'2026-12-10T00:00:00Z',dateBasis:'Reviewed booking outcomes'},{report:'payroll',from:'2026-11-01',through:'2026-11-30',fetchedAt:'2026-12-10T00:01:00Z',dateBasis:'Whole Payroll month'}],unavailableReports:['attendance']}}));
+  expect(html).toContain('0 source documents');
+  expect(html).toContain('2 live Payroll reports');
+  expect(html).toContain('separate from indexed source documents');
+  expect(html).toContain('2026-11-01 through 2026-11-30');
+  expect(html).toContain('2026-12-10T00:01:00Z');
+  expect(html).toContain('Reviewed booking outcomes');
+  expect(html).toContain('Unavailable reports: attendance.');
+  expect(html).not.toContain('2 source documents');
+});

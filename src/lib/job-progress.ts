@@ -6,3 +6,9 @@ export function jobCompletionPercent(finished: boolean, taskPercent: number, cov
     : finished ? 100 : taskPercent;
   return Number.isFinite(percent) ? Math.min(100, Math.max(0, Math.round(percent))) : 0;
 }
+
+/** Keep the working writer/reviewer visible after dozens of readers finish. */
+export function visibleJobTasks<T extends {idx:number;status:string}>(tasks:readonly T[],limit=12):T[]{
+  const order:Record<string,number>={running:0,failed:1,queued:2,completed:3};
+  return [...tasks].sort((a,b)=>(order[a.status]??2)-(order[b.status]??2)||a.idx-b.idx).slice(0,Math.max(0,limit));
+}

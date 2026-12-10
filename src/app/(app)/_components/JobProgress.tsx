@@ -9,7 +9,7 @@ import {Markdown} from './Markdown';
 import { useEffect, useRef, useState } from "react";
 import { Loader2, CheckCircle2, AlertTriangle, CircleDashed, Bot, X } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { jobCompletionPercent } from '@/lib/job-progress';
+import { jobCompletionPercent, visibleJobTasks } from '@/lib/job-progress';
 
 interface Progress {
   job: {
@@ -122,7 +122,7 @@ export function JobProgress({ jobId, title, onDismiss,onUseResult,onRetry }: { j
       {/* Agent/task chips while running */}
       {p && !finished && p.tasks.length > 0 && (
         <ul className="mt-3 grid grid-cols-1 gap-x-3 gap-y-1.5 sm:grid-cols-2">
-          {p.tasks.slice(0, 12).map((t) => (
+          {visibleJobTasks(p.tasks).map((t) => (
             <li key={t.idx} className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
               {t.status === "completed" ? (
                 <CheckCircle2 size={14} className="shrink-0 text-accent" />
