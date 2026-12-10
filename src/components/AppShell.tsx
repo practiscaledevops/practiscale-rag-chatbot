@@ -15,6 +15,7 @@ import type { BrainModel } from "@/lib/models";
 import { allowedModeDefs, DEFAULT_MODE, type WorkMode, type WorkModeDef } from "@/lib/work-modes";
 import { Sidebar, type SidebarProps } from "@/components/Sidebar";
 import { AgentsSidebarProvider } from "@/components/AgentsSidebar";
+import {sidebarPreferenceKey,useDesktopSidebar,useSidebarPreference} from '@/lib/sidebar-state';
 import { TopBar } from "@/components/TopBar";
 import { CommandPalette } from "@/components/CommandPalette";
 import { DEFAULT_OUTPUT_TYPE, isOutputType, type OutputType } from "@/lib/output-types";
@@ -421,7 +422,8 @@ export function AppShell({
 
   // Responsive sidebar: a drawer on mobile, collapsible on desktop.
   const [mobileOpen, setMobileOpen] = useState(false);
-  const [collapsed, setCollapsed] = useState(false);
+  const [collapsed, setCollapsed] = useSidebarPreference(sidebarPreferenceKey(userId,'navigation'),false);
+  const desktopSidebar=useDesktopSidebar();
 
   // Command palette (⌘K / Ctrl+K). Global toggle from anywhere in the shell.
   const [paletteOpen, setPaletteOpen] = useState(false);
@@ -449,7 +451,7 @@ export function AppShell({
   );
 
   return (
-    <AgentsSidebarProvider><AppShellContext.Provider value={value}>
+    <AgentsSidebarProvider ownerId={userId}><AppShellContext.Provider value={value}>
       {/* relative: the frame is the containing block for absolutely positioned
           descendants (sr-only labels, popovers). Without it they resolve against
           the page, and one deep in a long scrolled page makes the whole document
@@ -476,6 +478,7 @@ export function AppShell({
           email={email}
           avatarUrl={avatarUrl}
           mobileOpen={mobileOpen}
+          desktop={desktopSidebar}
           collapsed={collapsed}
           onCloseMobile={() => setMobileOpen(false)}
           onCollapse={() => setCollapsed(true)}

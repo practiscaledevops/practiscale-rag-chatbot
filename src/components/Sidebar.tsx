@@ -40,6 +40,7 @@ import { resetAvatarUrl } from "@/lib/avatar-client";
 import { resetChatSessions } from "@/lib/chat-sessions";
 import { AgentsSidebarSection } from "@/components/AgentsSidebar";
 import { UI_CAPABILITY } from "@/lib/capabilities-client";
+import {sidebarVisible} from '@/lib/sidebar-state';
 import { resolveTheme, useTheme } from "@/lib/theme";
 
 export interface ProjectItem {
@@ -82,6 +83,7 @@ export interface SidebarProps {
 
   /** Responsive state (owned by AppShell). */
   mobileOpen?: boolean;
+  desktop?: boolean;
   collapsed?: boolean;
   onCloseMobile?: () => void;
   onCollapse?: () => void;
@@ -196,6 +198,7 @@ export function Sidebar({
   email = "",
   avatarUrl = null,
   mobileOpen = false,
+  desktop = true,
   collapsed = false,
   onCloseMobile,
   onCollapse,
@@ -297,6 +300,27 @@ export function Sidebar({
   /** Move focus back into the rail after the selection UI it was on unmounts. */
   const restoreFocusRef = useRef(false);
   const asideRef = useRef<HTMLElement>(null);
+  const closeMobileRef=useRef(onCloseMobile);
+  useEffect(()=>{closeMobileRef.current=onCloseMobile;},[onCloseMobile]);
+  // The off-canvas navigation must not leave invisible controls in Tab order.
+  // Keep the DOM (and job workers) mounted while trapping the mobile drawer.
+  useEffect(()=>{
+    if(desktop||!mobileOpen)return;
+    const previous=document.activeElement instanceof HTMLElement?document.activeElement:null;
+    const focusables=()=>Array.from(asideRef.current?.querySelectorAll<HTMLElement>('a[href],button:not([disabled]),input:not([disabled]),[tabindex]:not([tabindex="-1"])')??[]).filter(el=>el.getClientRects().length&&!el.closest('[hidden],[inert]'));
+    focusables()[0]?.focus({preventScroll:true});
+    const onKey=(event:KeyboardEvent)=>{
+      if(event.defaultPrevented||(event.target instanceof Element&&event.target.closest('[role="menu"],[role="dialog"]')))return;
+      if(event.key==='Escape'){event.preventDefault();closeMobileRef.current?.();return;}
+      if(event.key!=='Tab')return;
+      const items=focusables(),first=items[0],last=items.at(-1);if(!first||!last)return;
+      const active=document.activeElement;
+      if(event.shiftKey&&(active===first||!asideRef.current?.contains(active))){event.preventDefault();last.focus();}
+      else if(!event.shiftKey&&(active===last||!asideRef.current?.contains(active))){event.preventDefault();first.focus();}
+    };
+    document.addEventListener('keydown',onKey);
+    return()=>{document.removeEventListener('keydown',onKey);if(previous?.isConnected)previous.focus({preventScroll:true});};
+  },[desktop,mobileOpen]);
   const selectAllRef = useRef<HTMLButtonElement>(null);
   const chatsToggleRef = useRef<HTMLButtonElement>(null);
 
@@ -510,6 +534,8 @@ export function Sidebar({
     <aside
       ref={asideRef}
       aria-label="Sidebar"
+      inert={!sidebarVisible(desktop,collapsed,mobileOpen)}
+      aria-hidden={!sidebarVisible(desktop,collapsed,mobileOpen)}
       className={cn(
         // Below lg the drawer starts under the installed app's draggable title
         // strip (--titlebar-h, 0 in a browser tab); no h-full there, or it

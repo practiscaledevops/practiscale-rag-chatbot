@@ -160,7 +160,7 @@ export function JobProgress({ jobId, title, onDismiss,onUseResult,onRetry,onComp
             {error
               ? error
               : !job
-                ? "Starting…"
+                ? "Checking saved progress…"
                 : finished
                   ? savedJobStatusLabel(job.status,savedCoverage,result?.totalCalls)
                   : job.status==='queued'?'Queued — waiting for a worker':savedSource?`${savedCount} of ${selectedCount} saved Scoring reports read`:`Processing — ${done} of ${total} tasks processed`}
