@@ -1203,6 +1203,7 @@ export function ChatView({
   // --- Auto-scroll (only when the user is already near the bottom) --------
   const scrollRef = useRef<HTMLDivElement>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
+  const jobProgressRef = useRef<HTMLDivElement>(null);
   const stickRef = useRef(true);
   // `atBottom` mirrors stickRef as state, so the "Jump to latest" pill can show
   // when the user scrolls up while a response streams below.
@@ -1228,7 +1229,19 @@ export function ChatView({
       behavior: status === "streaming" ? "auto" : "smooth",
       block: "end",
     });
-  }, [messages, status]);
+  }, [messages, status, audits]);
+
+  // Polling can expand a job card without changing the chat messages. Follow
+  // that growth only while the reader is already following the latest turn.
+  useEffect(() => {
+    const el = jobProgressRef.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(() => {
+      if (stickRef.current) bottomRef.current?.scrollIntoView({ behavior: 'auto', block: 'end' });
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [audits.length, messages.length, canDeepAudit]);
 
   // --- Composer ----------------------------------------------------------
   const taRef = useRef<HTMLTextAreaElement>(null);
@@ -2219,24 +2232,6 @@ export function ChatView({
           <div className="flex min-w-0 flex-1 flex-col">
             <div ref={scrollRef} onScroll={onScroll} onCopy={onThreadCopy} className="flex-1 overflow-y-auto">
               <div className={cn(THREAD_COL, "pb-6 pt-5 sm:pt-9")}>
-                {/* Remembered audit cards poll /api/jobs/[id], which needs the same capability. */}
-                {canDeepAudit && audits.length > 0 && (
-                  <div className="mb-5 space-y-3">
-                    {audits.map((a) => (
-                      <JobProgress
-                        key={a.id}
-                        jobId={a.id}
-                        title={a.title}
-                        onRetry={setHistoricalRequest}
-                        onUseResult={(request,answer,jobId)=>{
-                          const next:Message[]=[...messagesRef.current,{id:crypto.randomUUID(),role:'user',content:request},{id:crypto.randomUUID(),role:'assistant',content:answer+'\n\n[Completed research job: '+jobId+']'}];
-                          setMessages(next);void persistMessages(next);focusComposer();
-                        }}
-                        onDismiss={() => setAudits((prev) => prev.filter((x) => x.id !== a.id))}
-                      />
-                    ))}
-                  </div>
-                )}
                 <ul className="space-y-7 sm:space-y-9">
                   {messages.map((m, idx) => {
                     if (editingPromptIndex >= 0 && idx > editingPromptIndex) return null;
@@ -2518,6 +2513,25 @@ export function ChatView({
                     </li>
                   )}
                 </ul>
+
+                {/* Keep background progress below the thread, newest job last. */}
+                {canDeepAudit && audits.length > 0 && (
+                  <div ref={jobProgressRef} className="mt-7 space-y-3 sm:mt-9" aria-label="Background analysis progress">
+                    {[...audits].reverse().map((a) => (
+                      <JobProgress
+                        key={a.id}
+                        jobId={a.id}
+                        title={a.title}
+                        onRetry={setHistoricalRequest}
+                        onUseResult={(request,answer,jobId)=>{
+                          const next:Message[]=[...messagesRef.current,{id:crypto.randomUUID(),role:'user',content:request},{id:crypto.randomUUID(),role:'assistant',content:answer+'\n\n[Completed research job: '+jobId+']'}];
+                          setMessages(next);void persistMessages(next);focusComposer();
+                        }}
+                        onDismiss={() => setAudits((prev) => prev.filter((x) => x.id !== a.id))}
+                      />
+                    ))}
+                  </div>
+                )}
 
                 {!busy && canRefreshAppointments && (
                   <div className="mt-4 flex flex-wrap items-center gap-3 text-xs text-muted-foreground">

@@ -28,6 +28,16 @@ it('forwards the verified session on protected saved audit progress reads',async
   expect(new Headers(fn.mock.calls[0][1]?.headers).get('x-chatbot-user-token')).toBe('verified-user-session');
 });
 
+it('requests full saved details only through the explicit report view and propagates cancellation',async()=>{
+  const fetcher=stubFetch(()=>json({job:{id:'saved',status:'partial'},tasks:[]}));
+  const cancel=new AbortController();
+  await brainJobProgress('saved','verified-user-session',{view:'report',signal:cancel.signal});
+  expect(fetcher.mock.calls[0][0]).toMatch(/\/api\/v1\/jobs\/saved\?view=report$/);
+  const signal=fetcher.mock.calls[0][1]?.signal;cancel.abort();
+  expect(signal?.aborted).toBe(true);
+  expect(fetcher.mock.calls[0][1]?.cache).toBe('no-store');
+});
+
 describe("brainChat timeZone", () => {
   const chat = (timeZone?: string) =>
     brainChat(messages, "recommended", "auto", undefined, undefined, undefined, undefined, undefined, undefined, timeZone);

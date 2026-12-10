@@ -35,10 +35,11 @@ export function HistoricalAuditDialog({ query, timeZone, onClose, onStarted }: {
     setBusy(false);
     started.current = false;
     async function prepare() {
+      let requestedStart=false;
       try {
         const response = await fetch('/api/jobs', {
           method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ query: effectiveQuery, timeZone, action: 'preview' }), signal: cancel.signal,
+          body: JSON.stringify({ query: effectiveQuery, timeZone, action: 'preview' }), signal: AbortSignal.any([cancel.signal,AbortSignal.timeout(60_000)]),
         });
         const data = await response.json();
         if (cancel.signal.aborted) return;
@@ -50,20 +51,23 @@ export function HistoricalAuditDialog({ query, timeZone, onClose, onStarted }: {
         if (!data.preview.calls) throw Error('No authorized calls match this selection. Update the request to choose another consultant or period.');
         if (started.current) return;
         started.current = true;
+        requestedStart=true;
         setBusy(true);
         // The user's analysis request already authorizes starting. A stable ID
         // lets a retry find the same saved job after a response is interrupted.
         const startResponse = await fetch('/api/jobs', {
           method: 'POST', headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ query: effectiveQuery, timeZone, action: 'start', budgetMode: 'automatic', requestId: requestId.current }),
-          signal: cancel.signal,
+          signal: AbortSignal.any([cancel.signal,AbortSignal.timeout(115_000)]),
         });
         const result = await startResponse.json();
         if (cancel.signal.aborted) return;
         if (!startResponse.ok || !result.job) throw Error(result.error ?? 'Could not start analysis. Retry to recover the saved request.');
         onStartedRef.current(result.job);
       } catch (error) {
-        if (!cancel.signal.aborted) setError(error instanceof Error ? error.message : 'Could not prepare analysis.');
+        if (!cancel.signal.aborted) setError(error instanceof Error&&/Timeout|Abort/.test(error.name)
+          ? requestedStart?'The start response took too long. Your request may already be saved. Retry to check the same request without starting a duplicate.':'The call-selection check took too long. Retry to check the selection again.'
+          : error instanceof Error ? error.message : 'Could not prepare analysis.');
       } finally {
         if (!cancel.signal.aborted) setBusy(false);
       }
@@ -88,7 +92,7 @@ export function HistoricalAuditDialog({ query, timeZone, onClose, onStarted }: {
         <div><h2 id="historical-audit-title" className="text-lg font-semibold">Preparing your call analysis</h2><p className="mt-1 text-sm text-muted-foreground">Your request and deliverables are preserved.</p></div>
       </div>
       <div role="status" aria-live="polite" className="mt-5 rounded-xl border border-border bg-surface-muted/40 p-4">
-        <p className="flex items-center gap-2 text-sm">{preview ? <CheckCircle2 size={16} className="text-accent" /> : <Loader2 size={16} className="animate-spin" />}{preview ? preview.calls.toLocaleString() + ' authorized calls selected' : 'Checking the call selection…'}</p>
+        <p className="flex items-center gap-2 text-sm">{preview ? <CheckCircle2 size={16} className="text-accent" /> : error?<AlertTriangle size={16}/>:<Loader2 size={16} className="animate-spin" />}{preview ? preview.calls.toLocaleString() + ' authorized calls selected' : error?'Call selection has not been confirmed.':'Checking the call selection…'}</p>
         {busy && <p className="mt-3 flex items-center gap-2 text-sm"><Loader2 size={16} className="animate-spin text-accent" />Saving tasks and starting analysis…</p>}
       </div>
       <p className="mt-4 text-sm text-muted-foreground">Transcripts are analyzed in saved segments, then your requested result is composed and verified. Processing capacity is allocated automatically; account access and spending settings still apply.</p>

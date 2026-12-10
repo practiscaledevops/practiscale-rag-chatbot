@@ -47,12 +47,13 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
   }
   try {
     const sb=await createSupabaseServerClient();const session=await sb.auth.getSession();const token=session.data.session?.access_token;
+    if(!token)return Response.json({error:'Sign in again to read saved analysis.'},{status:401});
     if(new URL(req.url).searchParams.get('download')==='json'){
      if(!token)return Response.json({error:'Sign in again.'},{status:401});
      const download=await brainAuditDownload(id,token);if(!download.ok)return Response.json({error:'Download unavailable or access denied'},{status:download.status});
      return new Response(download.body,{headers:{'Content-Type':'application/x-ndjson','Content-Disposition':'attachment; filename="historical-sales-analysis.ndjson"','Cache-Control':'no-store'}});
     }
-    return jsonStreamResponse(await brainJobProgress(id,token));
+    return jsonStreamResponse(await brainJobProgress(id,token,{view:new URL(req.url).searchParams.get('view')==='report'?'report':undefined,signal:req.signal}));
   } catch (e) {
     if (e instanceof BrainRequestError) {
       return Response.json({ error: e.message }, { status: e.status >= 500 ? 502 : e.status });

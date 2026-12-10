@@ -12,3 +12,12 @@ export function visibleJobTasks<T extends {idx:number;status:string}>(tasks:read
   const order:Record<string,number>={running:0,failed:1,queued:2,completed:3};
   return [...tasks].sort((a,b)=>(order[a.status]??2)-(order[b.status]??2)||a.idx-b.idx).slice(0,Math.max(0,limit));
 }
+
+export function savedJobStatusLabel(status:string,coverage?:{analyzedCalls:number;snapshotCalls:number},totalCalls?:number):string {
+  const counts=coverage?` — ${coverage.analyzedCalls} of ${coverage.snapshotCalls} calls fully analyzed`:'';
+  if(status==='partial')return 'Partial result saved'+counts;
+  if(status==='failed')return 'Analysis stopped'+counts;
+  if(status==='canceled')return 'Analysis canceled'+counts;
+  if(status==='completed')return coverage?'Completed'+counts:`Completed — ${totalCalls??'?'} calls analyzed`;
+  return status==='queued'?'Queued — waiting for a worker':'Processing saved tasks';
+}

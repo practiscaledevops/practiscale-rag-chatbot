@@ -337,10 +337,11 @@ export async function brainStartAudit(
 }
 
 /** Poll a job's progress (scoped key, server-side). */
-export async function brainJobProgress(id: string,token?:string): Promise<JobProgress> {
-  const res = await fetch(`${BRAIN_URL}/api/v1/jobs/${encodeURIComponent(id)}`, {
+export async function brainJobProgress(id: string,token?:string,options:{view?:'report';signal?:AbortSignal}={}): Promise<JobProgress> {
+  const res = await fetch(`${BRAIN_URL}/api/v1/jobs/${encodeURIComponent(id)}${options.view==='report'?'?view=report':''}`, {
     headers: {...authHeaders(),...(token?{'x-chatbot-user-token':token}:{})},
-    signal: AbortSignal.timeout(30_000),
+    signal: options.signal ? AbortSignal.any([options.signal,AbortSignal.timeout(30_000)]) : AbortSignal.timeout(30_000),
+    cache: 'no-store',
   });
   const json = (await res.json().catch(() => ({}))) as JobProgress & { error?: string };
   if (!res.ok || !json.job) {

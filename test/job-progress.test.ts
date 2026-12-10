@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { jobCompletionPercent, visibleJobTasks } from '@/lib/job-progress';
+import { jobCompletionPercent, savedJobStatusLabel, visibleJobTasks } from '@/lib/job-progress';
 
 it('does not display a completed task queue as completed transcript analysis', () => {
   expect(jobCompletionPercent(true, 100, {analyzedCalls: 0, snapshotCalls: 51})).toBe(0);
@@ -24,4 +24,11 @@ it('keeps the final active writer visible after 51 readers complete without muta
 it('shows a queued recovery before completed work while retaining call order within states',()=>{
   const tasks=[{idx:0,status:'completed'},{idx:2,status:'queued'},{idx:1,status:'queued'}];
   expect(visibleJobTasks(tasks).map(t=>t.idx)).toEqual([1,2,0]);
+});
+
+it('does not describe a stopped partial or failed job as completed or retrying',()=>{
+  expect(savedJobStatusLabel('partial',{analyzedCalls:60,snapshotCalls:61})).toBe('Partial result saved — 60 of 61 calls fully analyzed');
+  expect(savedJobStatusLabel('failed',{analyzedCalls:60,snapshotCalls:61})).toContain('Analysis stopped');
+  expect(savedJobStatusLabel('canceled')).toBe('Analysis canceled');
+  expect(savedJobStatusLabel('queued')).toContain('waiting for a worker');
 });
