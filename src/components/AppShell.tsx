@@ -1,4 +1,5 @@
 "use client";
+import { newChatHref } from "@/lib/new-chat";
 
 import {
   createContext,
@@ -477,7 +478,7 @@ export function AppShell({
           collapsed={collapsed}
           onCloseMobile={() => setMobileOpen(false)}
           onCollapse={() => setCollapsed(true)}
-          onNewChat={onNewChat ?? (() => router.push("/"))}
+          onNewChat={onNewChat ?? (() => router.push(newChatHref()))}
           onNewProject={onNewProject}
           onSelectProject={onSelectProject}
           activeProjectId={activeProjectId}
@@ -515,7 +516,7 @@ export function AppShell({
         onSelectMode={setMode}
         options={options}
         onSelectModel={setSelection}
-        onNewChat={onNewChat ?? (() => router.push("/"))}
+        onNewChat={onNewChat ?? (() => router.push(newChatHref()))}
         onSelectConversation={onSelectConversation}
       />
       {background}

@@ -1,4 +1,5 @@
 "use client";
+import { newChatHref } from "@/lib/new-chat";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
@@ -247,7 +248,7 @@ export function AppChrome({
     // The sidebar's New chat is always unscoped: the chat surface creates the
     // thread lazily on the first message. A chat scoped to a project is started
     // from that project's page instead (/projects/[id] -> New chat).
-    router.push("/");
+    router.push(newChatHref());
   }, [router]);
 
   const handleSelectConversation = useCallback(

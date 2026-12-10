@@ -1,4 +1,5 @@
 import { ChatView } from "./_components/ChatView";
+import { newChatInstanceKey } from '@/lib/new-chat';
 
 /** Longest prompt the URL may seed into the composer (keeps the URL sane). */
 const MAX_SEEDED_PROMPT = 4000;
@@ -14,10 +15,10 @@ const MAX_SEEDED_PROMPT = 4000;
 export default async function NewChatPage({
   searchParams,
 }: {
-  searchParams: Promise<{ prompt?: string | string[] }>;
+  searchParams: Promise<{ prompt?: string | string[]; newChat?: string | string[] }>;
 }) {
-  const { prompt } = await searchParams;
+  const { prompt, newChat } = await searchParams;
   const raw = Array.isArray(prompt) ? prompt[0] : prompt;
   const initialInput = typeof raw === "string" && raw.trim() ? raw.slice(0, MAX_SEEDED_PROMPT) : undefined;
-  return <ChatView initialInput={initialInput} />;
+  return <ChatView key={newChatInstanceKey(newChat)} initialInput={initialInput} />;
 }
