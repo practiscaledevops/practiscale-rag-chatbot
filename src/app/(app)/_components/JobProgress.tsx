@@ -50,7 +50,7 @@ export function JobProgress({ jobId, title, onDismiss,onUseResult,onRetry,onComp
   const detailsRequest=useRef<AbortController|null>(null);
   const [stopping,setStopping]=useState(false);
   const [stopNotice,setStopNotice]=useState('');
-  const attached=useRef<string|null>(null);
+  const attached=useRef<{jobId:string;answer:string}|null>(null);
 
   useEffect(() => {
     let active=true;
@@ -104,8 +104,8 @@ export function JobProgress({ jobId, title, onDismiss,onUseResult,onRetry,onComp
   const phase=activeTask?.phase==='saved_reports'?'Reading saved Scoring reports':/verif|checking.*answer|review.*draft/.test(activeLabel)?'Checking answer':/writ|compos|draft/.test(activeLabel)?'Writing':/semantic|canonical|concern|group/.test(activeLabel)?'Reviewing concerns':/read call|transcript|segment/.test(activeLabel)?'Reading calls':'Processing';
   useEffect(()=>{if(job?.status)onStatus?.(jobId,job.status);},[jobId,job?.status,onStatus]);
   useEffect(()=>{
-    if(job?.status!=='completed'||!summary?.deliverable||!onCompleted||attached.current===jobId)return;
-    attached.current=jobId;
+    if(job?.status!=='completed'||!summary?.deliverable||!onCompleted||(attached.current?.jobId===jobId&&attached.current.answer===summary.deliverable))return;
+    attached.current={jobId,answer:summary.deliverable};
     onCompleted(summary.request??title,summary.deliverable,jobId);
   },[job?.status,summary?.deliverable,summary?.request,jobId,title,onCompleted]);
   async function stopAgent(){

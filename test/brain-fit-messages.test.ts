@@ -128,3 +128,8 @@ describe("fitMessagesForBrain", () => {
     expect(fitMessagesForBrain([{ role: "system", content: "hi" }])).toEqual([]);
   });
 });
+
+it('keeps attachment identity only in persisted UI messages, forwarding the authorized context pointer instead',()=>{
+ const id='11111111-1111-4111-8111-111111111111';const original={role:'assistant' as const,content:'Answer and qualification.\n\n[Research result attachment: '+id+']\n[Completed research job: '+id+']'};
+ const out=fitMessagesForBrain([original]);expect(out[0].content).not.toContain('Research result attachment');expect(out[0].content).toContain('[Completed research job: '+id+']');expect(out[0].content).toContain('qualification');expect(original.content).toContain('Research result attachment');
+});

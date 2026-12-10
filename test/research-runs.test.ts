@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest';
-import { hasResearchResult, visibleResearchRuns, readResearchRuns, researchStorageKey, researchOriginMatches, readAuthorizedSavedAnalyses } from '@/lib/research-runs';
+import { hasResearchResult, upsertResearchResult, visibleResearchRuns, readResearchRuns, researchStorageKey, researchOriginMatches, readAuthorizedSavedAnalyses } from '@/lib/research-runs';
 
 it('isolates saved analyses by both signed-in user and chat', () => {
   const now = Date.now();
@@ -36,4 +36,21 @@ it('the panel and latest-message status exclude foreign chat runs even during a 
  const own={id:'one',title:'Own work',startedAt:1,userId:'user',conversationId:'chat'};
  expect(visibleResearchRuns([own,{...own,id:'foreign',conversationId:'other'},{...own,id:'hidden',hidden:true},{...own,id:'other-user',userId:'other'}],'user','chat')).toEqual([own]);
  expect(visibleResearchRuns([own],'user','new-chat')).toEqual([]);
+});
+
+it('replaces only the original scoped result after same-job correction, leaving later marked follow-ups intact',()=>{
+ const id='11111111-1111-4111-8111-111111111111',marker='[Completed research job: '+id+']';
+ const run={id,title:'Saved work',startedAt:1,userId:'owner',conversationId:'chat',originTurnId:'brief',originUserIndex:0,originText:'Analyze these calls'};
+ const messages=[{id:'brief',role:'user',content:run.originText},{id:'result',role:'assistant',content:'Old result\n\n'+marker},{id:'followup-question',role:'user',content:'Make that warmer'},{id:'followup-answer',role:'assistant',content:'Warm answer\n\n'+marker}];
+ const updated=upsertResearchResult(messages,run,'Corrected result','owner','chat',()=>({id:'unused',role:'assistant',content:''}));
+ expect(updated).toHaveLength(4);expect(updated[1].id).toBe('result');expect(updated[1].content).toContain('Corrected result');expect(updated[1].content).toContain('[Research result attachment: '+id+']');expect(updated[3]).toBe(messages[3]);expect(messages[1].content).toContain('Old result');
+ const reloaded=JSON.parse(JSON.stringify(updated));expect(upsertResearchResult(reloaded,run,'Corrected result','owner','chat',()=>({id:'duplicate',role:'assistant',content:''}))).toBe(reloaded);
+ const revisedAgain=upsertResearchResult(reloaded,run,'Final corrected result','owner','chat',()=>({id:'duplicate',role:'assistant',content:''}));expect(revisedAgain).toHaveLength(4);expect(revisedAgain[1].id).toBe('result');expect(revisedAgain[3].content).toBe(messages[3].content);
+ expect(upsertResearchResult(messages,run,'Foreign update','other','chat',()=>messages[1])).toBe(messages);expect(upsertResearchResult(messages,run,'Foreign chat','owner','another-chat',()=>messages[1])).toBe(messages);
+});
+it('never replaces a later follow-up if the legacy original attachment can no longer be identified',()=>{
+ const id='11111111-1111-4111-8111-111111111111',marker='[Completed research job: '+id+']';const run={id,title:'Saved',startedAt:1,userId:'owner',conversationId:'chat',originTurnId:'missing-origin'};
+ const messages=[{id:'question',role:'user',content:'A follow-up after compacted history'},{id:'answer',role:'assistant',content:'Keep this later answer\n\n'+marker}];
+ const updated=upsertResearchResult(messages,run,'Corrected saved result','owner','chat',()=>({id:'restored-result',role:'assistant',content:''}));expect(updated).toHaveLength(3);expect(updated[1]).toBe(messages[1]);expect(updated[2].id).toBe('restored-result');
+ expect(upsertResearchResult(updated,run,'Corrected saved result','owner','chat',()=>({id:'duplicate',role:'assistant',content:''}))).toBe(updated);
 });

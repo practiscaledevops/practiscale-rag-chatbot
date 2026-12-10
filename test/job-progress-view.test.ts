@@ -4,11 +4,11 @@ import {renderToStaticMarkup} from 'react-dom/server';
 import {HistoricalReport} from '@/app/(app)/_components/HistoricalReport';
 import {JobProgress} from '@/app/(app)/_components/JobProgress';
 
-const m=vi.hoisted(()=>({progress:null as any,index:0,effects:[] as Array<()=>void|(()=>void)>,setters:[] as any[],portals:[] as any[]}));
-vi.mock('react',async original=>{const actual=await original<typeof import('react')>();return {...actual,useEffect:(effect:()=>void|(()=>void))=>m.effects.push(effect),useState:(initial:any)=>{const index=m.index++;const [value,set]=actual.useState(index===0&&m.progress?m.progress:initial);const setter=vi.fn(set);m.setters[index]=setter;return [value,setter];}};});
+const m=vi.hoisted(()=>({progress:null as any,index:0,effects:[] as Array<()=>void|(()=>void)>,setters:[] as any[],portals:[] as any[],refs:[] as any[],refIndex:0}));
+vi.mock('react',async original=>{const actual=await original<typeof import('react')>();return {...actual,useRef:(initial:any)=>{const index=m.refIndex++;const ref=actual.useRef(initial);return m.refs[index]??=ref;},useEffect:(effect:()=>void|(()=>void))=>m.effects.push(effect),useState:(initial:any)=>{const index=m.index++;const [value,set]=actual.useState(index===0&&m.progress?m.progress:initial);const setter=vi.fn(set);m.setters[index]=setter;return [value,setter];}};});
 vi.mock('react-dom',async original=>({...await original<typeof import('react-dom')>(),createPortal:(element:any)=>{m.portals.push(element);return null;}}));
 const partial=()=>({job:{id:'saved',title:'Call research',status:'partial',total_tasks:62,completed_tasks:62,failed_tasks:0,finished_at:'2026-12-10T00:00:00Z',result:{request:'Analyze the last 61 calls',deliverableError:'One selected call remains incomplete.',coverage:{complete:false,analyzedCalls:60,snapshotCalls:61,segmentSummary:{expected:150,verified:149,failed:1}}}},tasks:[]});
-beforeEach(()=>{m.progress=partial();m.index=0;m.effects=[];m.setters=[];m.portals=[];});
+beforeEach(()=>{m.progress=partial();m.index=0;m.effects=[];m.setters=[];m.portals=[];m.refs=[];m.refIndex=0;});
 afterEach(()=>{vi.unstubAllGlobals();vi.useRealTimers();});
 const render=()=>renderToStaticMarkup(createElement(JobProgress,{jobId:'saved',title:'Call research',onRetry:vi.fn()}));
 
@@ -92,4 +92,11 @@ it('saved report audit details do not invent empty transcript-based Reports A–
  const html=renderToStaticMarkup(createElement(HistoricalReport,{jobId:'saved',result:{coverage:{basis:'saved_scoring_reports',selectedCalls:201,reportsRead:200,complete:false,missingReportCallIds:['missing']},sourceReportJudgments:{basis:'Existing QA judgments'},qualifications:['One report unavailable']}}));
  expect(html).toContain('200 of 201 saved Scoring reports read');expect(html).toContain('existing analysis');
  expect(html).toContain('does not create new transcript-based Reports A–H');expect(html).not.toContain('Report A:');expect(html).not.toContain('calls fully analyzed');
+});
+
+it('emits a corrected deliverable from the same mounted job once per content revision',()=>{
+ m.progress={...partial(),job:{...partial().job,status:'completed',result:{request:'Brief',deliverable:'First saved result'}}};const completed=vi.fn();
+ const props={jobId:'saved',title:'Research',onCompleted:completed};renderToStaticMarkup(createElement(JobProgress,props));m.effects[2]();expect(completed).toHaveBeenCalledTimes(1);
+ m.index=0;m.refIndex=0;m.effects=[];m.progress={...m.progress,job:{...m.progress.job,result:{request:'Brief',deliverable:'Corrected saved result'}}};renderToStaticMarkup(createElement(JobProgress,props));m.effects[2]();m.effects[2]();
+ expect(completed).toHaveBeenCalledTimes(2);expect(completed).toHaveBeenLastCalledWith('Brief','Corrected saved result','saved');
 });

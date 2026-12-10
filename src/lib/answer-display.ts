@@ -1,7 +1,7 @@
 /** Presentation only. Persisted messages retain this reference for authorized
  * follow-up retrieval and duplicate-result detection. */
 export function visibleAnswerText(content: string): string {
-  return content.replace(/(?:^|\n)[ \t]*\[Completed research job: [a-f0-9-]{36}\][ \t]*(?=\n|$)/gi,'').trimEnd();
+  return content.replace(/(?:^|\n)[ \t]*\[(?:Completed research job|Research result attachment): [a-f0-9-]{36}\][ \t]*(?=\n|$)/gi,'').trimEnd();
 }
 
 export function answerWordCount(value: unknown, content?: string): number | undefined {

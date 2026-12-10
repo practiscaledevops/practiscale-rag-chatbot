@@ -1,7 +1,7 @@
 "use client";
 import { visibleAnswerText } from "@/lib/answer-display";
 import {canRefreshHourlyAppointments} from '@/lib/report-actions';
-import { readResearchRuns, visibleResearchRuns, researchStorageKey, researchOriginMatches, hasResearchResult, type ResearchRun } from '@/lib/research-runs';
+import { readResearchRuns, visibleResearchRuns, researchStorageKey, researchOriginMatches, upsertResearchResult, type ResearchRun } from '@/lib/research-runs';
 import { SavedAnalyses } from './SavedAnalyses';
 import {isHistoricalAudit,isCallResearchJob} from '@/lib/historical-audit';
 import {HistoricalAuditDialog} from './HistoricalAuditDialog';
@@ -2102,12 +2102,12 @@ export function ChatView({
     if(busy||compacting||!Object.keys(readyResearch).length)return;
     let next=messagesRef.current;
     for(const [jobId,answer] of Object.entries(readyResearch)){
-      const marker='[Completed research job: '+jobId+']';
-      if(!hasResearchResult(next,jobId))next=[...next,{id:crypto.randomUUID(),role:'assistant' as const,content:answer+'\n\n'+marker}];
+      const run=audits.find(row=>row.id===jobId&&row.userId===userId&&row.conversationId===chatId);
+      if(run)next=upsertResearchResult(next,run,answer,userId,chatId,()=>({id:crypto.randomUUID(),role:'assistant' as const,content:''}));
     }
     if(next!==messagesRef.current){messagesRef.current=next;setData(undefined);setMessages(next);void persistMessages(next);}
     setReadyResearch({});
-  },[readyResearch,busy,compacting,setMessages,setData,persistMessages]);
+  },[readyResearch,busy,compacting,setMessages,setData,persistMessages,audits,userId,chatId]);
 
   const suggestions: Suggestion[] = (MODE_SUGGESTIONS[mode] ?? SUGGESTIONS).slice(0, 3);
 

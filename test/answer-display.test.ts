@@ -23,3 +23,8 @@ it('uses singular selection copy for one call and plural for larger selections',
  expect(selectedCallsLabel(1)).toBe('1 authorized call selected');
  expect(selectedCallsLabel(11)).toBe('11 authorized calls selected');
 });
+
+it('hides result attachment provenance as well as its follow-up reference without removing visible qualifications',()=>{
+ const id='11111111-1111-4111-8111-111111111111';const text='Public answer. Source qualification remains.\n\n[Research result attachment: '+id+']\n[Completed research job: '+id+']';
+ expect(visibleAnswerText(text)).toBe('Public answer. Source qualification remains.');
+});

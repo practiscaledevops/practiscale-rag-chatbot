@@ -1,3 +1,5 @@
+import {visibleAnswerText} from './answer-display';
+
 export interface ResearchRun {
   id: string;
   title: string;
@@ -20,6 +22,26 @@ export function researchOriginMatches(run: ResearchRun, message: {id:string;cont
 
 export function hasResearchResult(messages: readonly {content:string}[], jobId: string): boolean {
   return messages.some(message=>message.content.includes('[Completed research job: '+jobId+']'));
+}
+
+/** A result attachment is distinct from later follow-ups carrying the same
+ * context reference. Never replace a follow-up merely because its marker matches. */
+export function upsertResearchResult<T extends {id:string;role:string;content:string}>(messages:T[],run:ResearchRun,answer:string,userId:string,conversationId:string,create:()=>T):T[]{
+  if(run.userId!==userId||run.conversationId!==conversationId||run.hidden)return messages;
+  const marker='[Completed research job: '+run.id+']',attachment='[Research result attachment: '+run.id+']';
+  let target=messages.findIndex(m=>m.role==='assistant'&&m.content.includes(attachment));
+  // Legacy messages lack the attachment marker. Migrate only an unambiguous
+  // original-turn answer before another user turn; never scan later follow-ups.
+  if(target<0){
+    let userIndex=-1;
+    const origin=messages.findIndex(m=>{if(m.role!=='user')return false;userIndex++;return researchOriginMatches(run,m,userIndex);});
+    if(origin>=0)for(let i=origin+1;i<messages.length&&messages[i].role!=='user';i++)if(messages[i].role==='assistant'&&messages[i].content.includes(marker)){target=i;break;}
+  }
+  const visible=visibleAnswerText(answer).trimEnd();
+  if(target<0&&messages.some(m=>m.role==='assistant'&&m.content.includes(marker)&&visibleAnswerText(m.content)===visible))return messages;
+  const content=visible+'\n\n'+attachment+'\n'+marker;
+  if(target>=0){if(messages[target].content===content)return messages;return messages.map((m,i)=>i===target?{...m,content}:m);}
+  return [...messages,{...create(),role:'assistant',content}];
 }
 
 export async function readAuthorizedSavedAnalyses(ids: readonly string[], fetcher: typeof fetch = fetch): Promise<Array<{id:string;title:string}>> {
