@@ -38,6 +38,8 @@ import { Logo } from "@/components/Brand";
 import { UserAvatar } from "@/components/UserAvatar";
 import { resetAvatarUrl } from "@/lib/avatar-client";
 import { resetChatSessions } from "@/lib/chat-sessions";
+import { AgentsSidebarSection } from "@/components/AgentsSidebar";
+import { UI_CAPABILITY } from "@/lib/capabilities-client";
 import { resolveTheme, useTheme } from "@/lib/theme";
 
 export interface ProjectItem {
@@ -551,6 +553,10 @@ export function Sidebar({
               { label: "Sign out", icon: LogOut, onSelect: signOut, danger: true },
             ]}
           />
+          {onCollapse && <button type="button" onClick={onCollapse} aria-label="Collapse sidebar"
+            className={cn(TRAILING_BTN, "hidden lg:inline-flex")}>
+            <PanelLeftClose size={16} aria-hidden />
+          </button>}
           <button
             type="button"
             onClick={onCloseMobile}
@@ -602,6 +608,8 @@ export function Sidebar({
               )}
             </label>
           </div>
+
+          {can(UI_CAPABILITY.deepAudit) && <AgentsSidebarSection />}
 
           {searching ? (
             <section className="mt-3" aria-label="Search results">

@@ -14,6 +14,7 @@ import type { ModelTier } from "@/lib/brain";
 import type { BrainModel } from "@/lib/models";
 import { allowedModeDefs, DEFAULT_MODE, type WorkMode, type WorkModeDef } from "@/lib/work-modes";
 import { Sidebar, type SidebarProps } from "@/components/Sidebar";
+import { AgentsSidebarProvider } from "@/components/AgentsSidebar";
 import { TopBar } from "@/components/TopBar";
 import { CommandPalette } from "@/components/CommandPalette";
 import { DEFAULT_OUTPUT_TYPE, isOutputType, type OutputType } from "@/lib/output-types";
@@ -448,7 +449,7 @@ export function AppShell({
   );
 
   return (
-    <AppShellContext.Provider value={value}>
+    <AgentsSidebarProvider><AppShellContext.Provider value={value}>
       {/* relative: the frame is the containing block for absolutely positioned
           descendants (sr-only labels, popovers). Without it they resolve against
           the page, and one deep in a long scrolled page makes the whole document
@@ -520,6 +521,6 @@ export function AppShell({
         onSelectConversation={onSelectConversation}
       />
       {background}
-    </AppShellContext.Provider>
+    </AppShellContext.Provider></AgentsSidebarProvider>
   );
 }

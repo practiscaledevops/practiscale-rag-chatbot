@@ -3,6 +3,8 @@ import { visibleAnswerText } from "@/lib/answer-display";
 import {canRefreshHourlyAppointments} from '@/lib/report-actions';
 import { readResearchRuns, visibleResearchRuns, researchStorageKey, researchOriginMatches, upsertResearchResult, type ResearchRun } from '@/lib/research-runs';
 import { SavedAnalyses } from './SavedAnalyses';
+import {useAgentsSidebarTarget} from '@/components/AgentsSidebar';
+import {createPortal} from 'react-dom';
 import {isHistoricalAudit,isCallResearchJob} from '@/lib/historical-audit';
 import {HistoricalAuditDialog} from './HistoricalAuditDialog';
 
@@ -661,8 +663,7 @@ export function ChatView({
   // (the job runs server-side regardless); retained for 30 days so a historical
   // analysis remains accessible across multi-day processing and reloads.
   const [audits, setAudits] = useState<ResearchRun[]>([]);
-  const [agentsOpen,setAgentsOpen]=useState(false);
-  useEffect(()=>{if(window.matchMedia('(min-width: 1024px)').matches)setAgentsOpen(true);},[]);
+  const agentsSidebarTarget=useAgentsSidebarTarget();
   const [compactTarget,setCompactTarget]=useState<HTMLDivElement|null>(null);
   const [researchStatuses,setResearchStatuses]=useState<Record<string,string>>({});
   const recordResearchStatus=useCallback((id:string,status:string)=>setResearchStatuses(previous=>previous[id]===status?previous:{...previous,[id]:status}),[]);
@@ -2113,10 +2114,9 @@ export function ChatView({
 
   return (
     <div className="relative flex h-full min-w-0 bg-background">
-      {canDeepAudit&&visibleRuns.length>0&&<>
-        <button type="button" aria-expanded={agentsOpen} aria-controls="current-chat-agents" onClick={()=>setAgentsOpen(value=>!value)} className="absolute left-3 top-2 z-30 rounded-lg border border-border bg-surface px-3 py-1.5 text-xs shadow-sm">{agentsOpen?'Hide agents':'Agents working'}</button>
-        <aside id="current-chat-agents" aria-label="Current chat agents" className={cn('shrink-0 overflow-y-auto border-r border-border bg-surface transition-[width] pt-12',agentsOpen?'absolute inset-y-0 left-0 z-20 w-[min(20rem,90vw)] px-3 shadow-xl lg:static lg:w-80 lg:shadow-none':'invisible w-0 overflow-hidden')}>
-          <h2 className="text-sm font-semibold">Agents working</h2><p className="mt-1 text-xs text-muted-foreground">Saved work for this chat</p>
+      {canDeepAudit&&visibleRuns.length>0&&agentsSidebarTarget&&createPortal(
+        <div aria-label="Current chat agents" className="min-w-0 space-y-3 text-foreground">
+          <p className="px-1 text-xs text-sidebar-muted">Saved work for this chat</p>
           {canDeepAudit&&visibleRuns.map(run=><div key={run.requestId??run.id} className="mt-3" aria-label="Analysis for this request" data-origin-turn={run.originTurnId}>
                             <p className="mb-2 line-clamp-2 text-xs text-muted-foreground" title={run.originText}>For: {run.originText??run.title}</p>{run.preparing?<HistoricalAuditDialog history={run.history??recentHistory(messagesRef.current)} query={run.query??run.originText??run.title} requestId={run.requestId} conversationId={activeConversationId??chatId} originTurnId={run.originTurnId} timeZone={effectiveTimeZone(readPrefs())}
                               onClose={()=>setAudits(previous=>previous.map(row=>row.id===run.id?{...row,hidden:true}:row))}
@@ -2127,8 +2127,7 @@ export function ChatView({
                               onStarted={job=>setAudits(previous=>previous.map(row=>row.id===run.id?{...row,id:job.id,title:job.title,preparing:false}:row))}/>
                             :<JobProgress compactTarget={compactTarget} compactEligible={activeResearch?.id===run.id} onStatus={recordResearchStatus} jobId={run.id} title={run.title} onCompleted={queueResearchResult} onUseResult={queueResearchResult} onDismiss={()=>setAudits(previous=>previous.filter(row=>row.id!==run.id))}/>}
           </div>)}
-        </aside>
-      </>}
+        </div>,agentsSidebarTarget)}
       <div className="flex h-full min-w-0 flex-1 flex-col bg-background">
       {canDeepAudit&&<SavedAnalyses runs={audits} onAttach={job=>{
         const turns=messagesRef.current.filter(message=>message.role==='user');
