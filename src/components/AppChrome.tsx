@@ -46,6 +46,7 @@ export interface AppChromeProps {
   /** Display name + email, for the sidebar profile card. */
   fullName?: string;
   email?: string;
+  userId?: string;
   /** The user's profile picture ("/api/account/avatar?v=…"), or null for initials. */
   avatarUrl?: string | null;
   /** Whether to surface the Admin link (role resolved server-side). */
@@ -156,6 +157,7 @@ export function AppChrome({
   firstName = "",
   fullName = "",
   email = "",
+  userId = "",
   avatarUrl = null,
   isAdmin = false,
   weeklySalesReview = false,
@@ -411,6 +413,7 @@ export function AppChrome({
         firstName={firstName}
         fullName={fullName}
         email={email}
+        userId={userId}
         avatarUrl={avatarUrl}
         isAdmin={isAdmin}
         weeklySalesReview={weeklySalesReview}

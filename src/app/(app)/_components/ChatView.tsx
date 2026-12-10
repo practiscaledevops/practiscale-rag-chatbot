@@ -1,5 +1,6 @@
 "use client";
 import {canRefreshHourlyAppointments} from '@/lib/report-actions';
+import { readResearchRuns, researchStorageKey, type ResearchRun } from '@/lib/research-runs';
 import {isHistoricalAudit} from '@/lib/historical-audit';
 import {HistoricalAuditDialog} from './HistoricalAuditDialog';
 
@@ -436,7 +437,7 @@ export function ChatView({
   initialMessages,
   initialInput,
 }: ChatViewProps) {
-  const { selection, setSelection, options, addUsage, firstName, avatarUrl, email, mode, setMode, modeDefs, outputType, setOutputType, capabilities, hasCap, chatLimits } =
+  const { selection, setSelection, options, addUsage, firstName, avatarUrl, email, userId, mode, setMode, modeDefs, outputType, setOutputType, capabilities, hasCap, chatLimits } =
     useAppShell();
   const router = useRouter();
   const [studioOpen, setStudioOpen] = useState(false);
@@ -651,27 +652,20 @@ export function ChatView({
   // so chatBody re-derives once a new chat's first turn is persisted and every
   // later /api/chat call carries the id — that's what attributes usage to the
   // thread (the route verifies ownership before trusting it).
+  const [chatId] = useState(() => (conversationId ? chatKeyFor(conversationId) : newChatId()));
   const [activeConversationId, setActiveConversationId] = useState<string | null>(conversationId);
   // Deep-audit background jobs launched from this thread; each renders a live
   // progress card. Persisted in localStorage so the cards SURVIVE navigation
   // (the job runs server-side regardless); retained for 30 days so a historical
   // analysis remains accessible across multi-day processing and reloads.
-  const [audits, setAudits] = useState<{ id: string; title: string; startedAt: number }[]>(() => {
-    if (typeof window === "undefined") return [];
-    try {
-      const raw = JSON.parse(localStorage.getItem("practiscale:audits") || "[]") as { id: string; title: string; startedAt: number }[];
-      return raw.filter((a) => a && a.id && Date.now() - (a.startedAt ?? 0) < 30 * 24 * 60 * 60 * 1000);
-    } catch {
-      return [];
-    }
+  const [audits, setAudits] = useState<ResearchRun[]>(() => {
+    if (typeof window === 'undefined') return [];
+    try { return readResearchRuns(localStorage.getItem(researchStorageKey(userId, chatId)), userId, chatId); } catch { return []; }
   });
   useEffect(() => {
-    try {
-      localStorage.setItem("practiscale:audits", JSON.stringify(audits.slice(0, 6)));
-    } catch {
-      /* localStorage may be unavailable */
-    }
-  }, [audits]);
+    if (!userId) return;
+    try { localStorage.setItem(researchStorageKey(userId, chatId), JSON.stringify(audits.slice(0, 20))); } catch { /* storage unavailable */ }
+  }, [audits, userId, chatId]);
 
   const chatBody = useMemo(
     () => ({
@@ -692,7 +686,7 @@ export function ChatView({
   // which the pre-create in submit() asks the server to give the new row. A
   // stream keeps writing under this key after navigation, so re-opening the
   // chat re-attaches to it live (same message, still streaming, Stop works).
-  const [chatId] = useState(() => (conversationId ? chatKeyFor(conversationId) : newChatId()));
+
 
   // useChat throttles message-state updates (experimental_throttle below) but
   // flips `status` synchronously, so the last rendered assistant turn can lag
@@ -1311,7 +1305,7 @@ export function ChatView({
           });
           const json = (await res.json().catch(() => ({}))) as { job?: { id: string; title: string }; error?: string };
           const jb = json.job;
-          if (res.ok && jb) setAudits((prev) => [{ id: jb.id, title: jb.title, startedAt: Date.now() }, ...prev]);
+          if (res.ok && jb) setAudits((prev) => [{ id: jb.id, title: jb.title, startedAt: Date.now(), userId, conversationId: chatId }, ...prev]);
           else auditFailed(json.error ? `I couldn't start that audit: ${json.error}` : "I couldn't start that audit.");
         } catch {
           auditFailed("I couldn't start that audit (network error).");
@@ -2125,7 +2119,7 @@ export function ChatView({
 
   return (
     <div className="flex h-full flex-col bg-background">
-      {historicalRequest&&<HistoricalAuditDialog query={historicalRequest} timeZone={effectiveTimeZone(readPrefs())} onClose={()=>setHistoricalRequest(null)} onStarted={job=>{setAudits(prev=>[{id:job.id,title:job.title,startedAt:Date.now()},...prev]);setHistoricalRequest(null);setInput('');}}/>}
+      {historicalRequest&&<HistoricalAuditDialog query={historicalRequest} timeZone={effectiveTimeZone(readPrefs())} onClose={()=>setHistoricalRequest(null)} onStarted={job=>{setAudits(prev=>[{id:job.id,title:job.title,startedAt:Date.now(),userId,conversationId:chatId},...prev]);setHistoricalRequest(null);setInput('');}}/>}
       {!busy&&canDeepAudit&&researchOffer?.query&&<button type="button" onClick={()=>setHistoricalRequest(researchOffer.query!)} className="mx-auto my-3 block rounded-xl border border-border bg-accent-soft px-4 py-3 text-sm">Open saved analysis and writing workflow</button>}
       {isCeoMode && <CeoMemoryModal open={memoryOpen} onClose={() => setMemoryOpen(false)} />}
       <ApprovalSubmitModal

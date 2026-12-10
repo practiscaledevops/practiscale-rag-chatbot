@@ -122,6 +122,7 @@ export default async function AppLayout({
       firstName={firstName}
       fullName={profile.displayName?.trim() || firstName}
       email={profile.email ?? ""}
+      userId={profile.userId}
       avatarUrl={avatarUrl}
       isAdmin={isAdmin}
       weeklySalesReview={canOpenWeeklySalesReview(profile.role)}

@@ -199,6 +199,7 @@ interface AppShellContextValue {
   /** Display name + email (profile card, settings). */
   fullName: string;
   email: string;
+  userId: string;
   /** Profile picture URL, or null for initials. */
   avatarUrl: string | null;
   chatLimits?: ChatLimits;
@@ -280,6 +281,7 @@ export interface AppShellProps
   /** Display name + email, for the sidebar profile card. */
   fullName?: string;
   email?: string;
+  userId?: string;
   /** Profile picture URL, or null for initials. */
   avatarUrl?: string | null;
   isAdmin?: boolean;
@@ -320,6 +322,7 @@ export function AppShell({
   firstName = "",
   fullName = "",
   email = "",
+  userId = "",
   avatarUrl = null,
   isAdmin = false,
   weeklySalesReview = false,
@@ -439,8 +442,8 @@ export function AppShell({
   const hasCap = useCallback((id: string) => capSet.has(id), [capSet]);
 
   const value = useMemo<AppShellContextValue>(
-    () => ({ selection, setSelection, options, usage, addUsage, firstName, fullName, email, avatarUrl, chatLimits, isAdmin, mode, setMode, modeDefs, outputType, setOutputType, capabilities, hasCap }),
-    [selection, options, usage, addUsage, firstName, fullName, email, avatarUrl, chatLimits, isAdmin, mode, modeDefs, outputType, capabilities, hasCap]
+    () => ({ selection, setSelection, options, usage, addUsage, firstName, fullName, email, userId, avatarUrl, chatLimits, isAdmin, mode, setMode, modeDefs, outputType, setOutputType, capabilities, hasCap }),
+    [selection, options, usage, addUsage, firstName, fullName, email, userId, avatarUrl, chatLimits, isAdmin, mode, modeDefs, outputType, capabilities, hasCap]
   );
 
   return (
