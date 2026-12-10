@@ -1,5 +1,12 @@
 import { describe, it, expect } from "vitest";
 import { savedCallReportQuery, callReportHistory } from "@/lib/saved-call-report";
+
+it.each(['Using the same completed 200-call saved Scoring analysis, give me a practical two-action coaching plan for next week.','Give me an analysis of those calls.','Give me role-play questions based on those calls.'])('never attaches a live roster to saved coaching or analysis: %s',query=>{
+ expect(savedCallReportQuery([{role:'user',content:query},{role:'assistant',content:'The saved 200 calls support two proposed actions.'}],1)).toBeNull();
+});
+it('never overwrites marked saved research with a live roster, even for a report-like follow-up',()=>{
+ expect(savedCallReportQuery([{role:'user',content:'Show those calls.'},{role:'assistant',content:'200 calls. [Completed research job: b67c0cf0-1530-4a16-bef1-b945bf3fc402]'}],1)).toBeNull();
+});
 const thread = (content: string, createdAt: unknown = "2026-10-19T21:29:00Z") => [{ role: "user", content, createdAt }, { role: "assistant", content: "There are zero calls. Consultant-wise Summary" }];
 describe("saved report refresh", () => {
   it.each(["Company-wide high ticket — 7 closings. Source: [Sales Payroll](https://payroll.practicescalingsystems.com/admin)", "Payroll performance — November. Closings: 22", "Source: Sales Payroll. Client names: A, B."])("never replaces a Payroll answer with scoring data: %s", content => {

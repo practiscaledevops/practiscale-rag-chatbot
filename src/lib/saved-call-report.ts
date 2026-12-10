@@ -3,6 +3,8 @@ import { isoOrUndefined } from "@/lib/message-times";
 /** A saved answer is historical. Refresh its original date, not a newly shifted "yesterday". */
 export function savedCallReportQuery(messages: { role: string; content: string; createdAt?: unknown }[], index: number, timeZone?: string): string | null {
   const answer = messages[index];
+  // Completed research is a fixed evidence snapshot, never a live roster overlay.
+  if (answer && /\[Completed research job: [a-f0-9-]{36}\]/i.test(answer.content)) return null;
   // Payroll owns sales and personnel facts. A scoring overlay must never
   // replace these answers merely because they mention clients or closings.
   // The source marker is persisted in content, so this also survives reload.
@@ -10,7 +12,7 @@ export function savedCallReportQuery(messages: { role: string; content: string; 
   if (answer?.role !== "assistant" || !/\b(call report|calls|consultant.wise summary|closings?|clients?|prospects?|CRM records)\b/i.test(answer.content)) return null;
   let user: typeof messages[number] | undefined;
   for (let i = index - 1; i >= 0; i--) if (messages[i].role === "user") { user = messages[i]; break; }
-  if (!user || /\b(write|draft|coach|analy[sz]e|audit|why|post|script|email|blog|content)\b/i.test(user.content)) return null;
+  if (!user || /\b(write|draft|coach(?:ing)?|analy[sz](?:e|is)|audit|why|post|script|email|blog|content|role[ -]?play)\b/i.test(user.content)) return null;
   if (/\b(create|generate)\b/i.test(user.content) && !/\b(report|summary|breakdown)\b/i.test(user.content)) return null;
   // A call-score refresh cannot answer personal pay, even when the saved reply mentions calls.
   if(/\b(earning|earnings|earned|salary|salaries|commission|payroll|payslip|pay|paid)\b/i.test(user.content))return null;
