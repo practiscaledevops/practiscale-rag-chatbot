@@ -43,8 +43,17 @@ it('shows Stop only for an active job and attaches a completed deliverable once'
  expect(render()).toContain('Stop agent');
  m.index=0;m.effects=[];m.progress={...partial(),job:{...partial().job,status:'completed',result:{request:'Brief',deliverable:'Verified script'}}};
  const completed=vi.fn();
- renderToStaticMarkup(createElement(JobProgress,{jobId:'saved',title:'Call research',onCompleted:completed}));
+ const html=renderToStaticMarkup(createElement(JobProgress,{jobId:'saved',title:'Call research',onCompleted:completed,onUseResult:vi.fn()}));
+ expect(html).toContain('Completed result is available in this chat');
+ expect(html).not.toContain('Verified script');
+ expect(html).not.toContain('Continue with this result in chat');
+ expect(html).toContain('Show saved analysis details');
  expect(m.effects).toHaveLength(2);m.effects[1]();m.effects[1]();
  expect(completed).toHaveBeenCalledOnce();
  expect(completed).toHaveBeenCalledWith('Brief','Verified script','saved');
+});
+
+it('keeps the finished answer visible when no automatic attachment is configured',()=>{
+ m.progress={...partial(),job:{...partial().job,status:'completed',result:{deliverable:'Verified script'}}};
+ expect(render()).toContain('Verified script');
 });

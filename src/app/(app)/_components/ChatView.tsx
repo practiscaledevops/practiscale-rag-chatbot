@@ -977,6 +977,7 @@ export function ChatView({
   // end-of-turn save; each writes the full list it was handed. A failed save is
   // shown (never swallowed); the next save retries with the full list.
   const [saveError, setSaveError] = useState<string | null>(null);
+  const seenResearchAnswers=useRef(new Set(messages.filter(message=>message.role==='assistant').map(message=>message.id)));
   const researchMessageId = messages.at(-1)?.role === 'assistant' ? messages.at(-1)?.id : null;
   const setHistoricalRequest = useCallback((query: string | null) => {
     if (!query || !userId || loadedResearchScope!==researchScope) return;
@@ -993,13 +994,16 @@ export function ChatView({
     });
   },[userId,chatId,loadedResearchScope,researchScope]);
   useEffect(()=>{
-    if(busy||!canDeepAudit||!researchMessageId)return;
-    if(researchOffer?.query&&generationReceipt?.mode==='background workflow')setHistoricalRequest(researchOffer.query);
+    if(busy||!canDeepAudit||!researchMessageId||loadedResearchScope!==researchScope)return;
+    if(seenResearchAnswers.current.has(researchMessageId))return;
+    if(researchOffer?.query&&generationReceipt?.mode==='background workflow'){
+      seenResearchAnswers.current.add(researchMessageId);setHistoricalRequest(researchOffer.query);
+    }
     else if(generationReceipt?.mode==='Analysis coverage'){
       const lastUser=[...messages].reverse().find(message=>message.role==='user');
-      if(lastUser&&isHistoricalAudit(lastUser.content))setHistoricalRequest(lastUser.content);
+      if(lastUser&&isHistoricalAudit(lastUser.content)){seenResearchAnswers.current.add(researchMessageId);setHistoricalRequest(lastUser.content);}
     }
-  },[busy,canDeepAudit,researchOffer?.query,researchMessageId,generationReceipt?.mode,setHistoricalRequest,messages]);
+  },[busy,canDeepAudit,researchOffer?.query,researchMessageId,generationReceipt?.mode,setHistoricalRequest,messages,loadedResearchScope,researchScope]);
   // A deep audit that couldn't start while an answer was streaming.
   const [auditError, setAuditError] = useState<string | null>(null);
   const [readyResearch,setReadyResearch]=useState<Record<string,string>>({});
@@ -2093,9 +2097,9 @@ export function ChatView({
       const marker='[Completed research job: '+jobId+']';
       if(!hasResearchResult(next,jobId))next=[...next,{id:crypto.randomUUID(),role:'assistant' as const,content:answer+'\n\n'+marker}];
     }
-    if(next!==messagesRef.current){messagesRef.current=next;setMessages(next);void persistMessages(next);}
+    if(next!==messagesRef.current){messagesRef.current=next;setData(undefined);setMessages(next);void persistMessages(next);}
     setReadyResearch({});
-  },[readyResearch,busy,compacting,setMessages,persistMessages]);
+  },[readyResearch,busy,compacting,setMessages,setData,persistMessages]);
 
   const suggestions: Suggestion[] = (MODE_SUGGESTIONS[mode] ?? SUGGESTIONS).slice(0, 3);
 

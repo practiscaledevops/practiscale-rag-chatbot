@@ -11,7 +11,9 @@ afterEach(()=>vi.unstubAllGlobals());
 it('prepares an authorized analysis without a spend form or extra approval', () => {
  const html=renderToStaticMarkup(createElement(HistoricalAuditDialog,{query:'Analyze the last 51 calls and write a video',timeZone:'Asia/Karachi',onClose:()=>{},onStarted:()=>{}}));
  expect(html).toContain('Preparing your call analysis');
- expect(html).toContain('allocated automatically');
+ expect(html).toContain('You can keep chatting while this runs.');
+ expect(html).not.toContain('spending settings');
+ expect(html).not.toContain('No GHL');
  expect(html).toContain('role="status"');
  expect(html).not.toContain('<form');
  expect(html).not.toContain('audit-budget');
@@ -46,15 +48,15 @@ it('automatically starts the authorized selection once without a client budget c
  expect(body).not.toHaveProperty('maxBudgetUsd');
 });
 
-it('recovers a lost start response with the same idempotency ID',async()=>{
- const fetcher=vi.fn().mockResolvedValueOnce(Response.json({preview:{calls:51}})).mockRejectedValueOnce(Error('Response interrupted')).mockResolvedValueOnce(Response.json({preview:{calls:51}})).mockResolvedValueOnce(Response.json({job:{id:'existing',title:'Saved research'}}));
+it('recovers a lost start response automatically with the same idempotency ID',async()=>{
+ vi.useFakeTimers();
+ const fetcher=vi.fn().mockResolvedValueOnce(Response.json({preview:{calls:51}})).mockRejectedValueOnce(TypeError('Response interrupted')).mockResolvedValueOnce(Response.json({job:{id:'existing',title:'Saved research'}}));
  vi.stubGlobal('fetch',fetcher);
  const {effect,onStarted}=mount();effect();
- await vi.waitFor(()=>expect(fetcher).toHaveBeenCalledTimes(2));
- // A retry re-runs this effect with the mounted request ref intact.
- effect();
- await vi.waitFor(()=>expect(onStarted).toHaveBeenCalledWith({id:'existing',title:'Saved research'}));
- expect(JSON.parse(fetcher.mock.calls[1][1].body).requestId).toBe(JSON.parse(fetcher.mock.calls[3][1].body).requestId);
+ await vi.advanceTimersByTimeAsync(1000);
+ expect(onStarted).toHaveBeenCalledWith({id:'existing',title:'Saved research'});
+ expect(JSON.parse(fetcher.mock.calls[1][1].body).requestId).toBe(JSON.parse(fetcher.mock.calls[2][1].body).requestId);
+ vi.useRealTimers();
 });
 
 it('does not start a denied, empty or superseded selection',async()=>{

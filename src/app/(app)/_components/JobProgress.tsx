@@ -92,6 +92,7 @@ export function JobProgress({ jobId, title, onDismiss,onUseResult,onRetry,onComp
   const identity=jobId+':'+(job?.status??'')+':'+(job?.finished_at??'');
   const reportsLoaded=details?.identity===identity;
   const result=reportsLoaded?details.result:summary;
+  const attachesToChat=job?.status==='completed'&&Boolean(onCompleted);
   const activeTask=p?.tasks.find(task=>task.status==='running');
   const activeLabel=activeTask?.label.toLowerCase()??'';
   const phase=/verif|checking.*answer|review.*draft/.test(activeLabel)?'Checking answer':/writ|compos|draft/.test(activeLabel)?'Writing':/semantic|canonical|concern|group/.test(activeLabel)?'Reviewing concerns':/read call|transcript|segment/.test(activeLabel)?'Reading calls':'Processing';
@@ -207,9 +208,9 @@ export function JobProgress({ jobId, title, onDismiss,onUseResult,onRetry,onComp
       )}
 
       {finished&&result?.selectionLimitation&&<p className="mt-3 text-sm text-muted-foreground">{result.selectionLimitation}</p>}
-      {finished&&result?.deliverable&&!onCompleted&&<div className="mt-4"><Markdown content={result.deliverable}/></div>}
-      {finished&&result?.deliverable&&onCompleted&&<p className="mt-3 text-sm text-accent">Completed result is available in this chat for follow-ups.</p>}
-      {finished&&result?.deliverable&&onUseResult&&<button type="button" className="mt-3 rounded-lg border border-border px-3 py-2 text-sm" onClick={()=>onUseResult(result.request??title,result.deliverable!,jobId)}>Continue with this result in chat</button>}
+      {finished&&result?.deliverable&&!attachesToChat&&<div className="mt-4"><Markdown content={result.deliverable}/></div>}
+      {finished&&result?.deliverable&&attachesToChat&&<p className="mt-3 text-sm text-accent">Completed result is available in this chat for follow-ups.</p>}
+      {finished&&result?.deliverable&&onUseResult&&!attachesToChat&&<button type="button" className="mt-3 rounded-lg border border-border px-3 py-2 text-sm" onClick={()=>onUseResult(result.request??title,result.deliverable!,jobId)}>Continue with this result in chat</button>}
       {finished&&result?.deliverableError&&<p role="alert" className="mt-3 text-sm text-danger">{result.deliverableError}</p>}
       {finished&&job?.status!=='completed'&&<p className="mt-3 text-sm text-warning">This saved job is not currently running. Its evidence is retained. Checking status does not restart analysis.</p>}
       {summary?.coverage?.segmentSummary&&<p className="mt-3 text-sm text-muted-foreground">{summary.coverage.segmentSummary.verified} of {summary.coverage.segmentSummary.expected} transcript segments verified · {summary.coverage.segmentSummary.failed} unsuccessful.</p>}
