@@ -2,7 +2,7 @@
 import {recoverSavedReply,recoveryTarget,type RecoveryTarget} from '@/lib/saved-reply-recovery';
 import { visibleAnswerText } from "@/lib/answer-display";
 import {canRefreshHourlyAppointments} from '@/lib/report-actions';
-import { readResearchRuns, visibleResearchRuns, researchStorageKey, researchOriginMatches, upsertResearchResult, type ResearchRun } from '@/lib/research-runs';
+import { readResearchRuns, researchRunsForStorage, visibleResearchRuns, researchStorageKey, researchOriginMatches, upsertResearchResult, type ResearchRun } from '@/lib/research-runs';
 import { SavedAnalyses } from './SavedAnalyses';
 import {useAgentsSidebarTarget} from '@/components/AgentsSidebar';
 import {createPortal} from 'react-dom';
@@ -679,8 +679,8 @@ export function ChatView({
   },[researchScope,userId,chatId]);
   useEffect(()=>{
     if(!userId||loadedResearchScope!==researchScope)return;
-    try{localStorage.setItem(researchScope,JSON.stringify(audits.slice(0,20)));}catch{/* storage unavailable */}
-  },[audits,userId,researchScope,loadedResearchScope]);
+    try{localStorage.setItem(researchScope,JSON.stringify(researchRunsForStorage(audits,userId,chatId)));}catch{/* storage unavailable */}
+  },[audits,userId,chatId,researchScope,loadedResearchScope]);
 
   const chatBody = useMemo(
     () => ({
@@ -2171,7 +2171,7 @@ export function ChatView({
           </div>)}
         </div>,agentsSidebarTarget)}
       <div className="flex h-full min-w-0 flex-1 flex-col bg-background">
-      {canDeepAudit&&<SavedAnalyses runs={audits} onAttach={job=>{
+      {canDeepAudit&&<SavedAnalyses key={researchScope} runs={audits.filter(run=>run.userId===userId&&run.conversationId===chatId)} onAttach={job=>{
         const turns=messagesRef.current.filter(message=>message.role==='user');
         const origin=turns.at(-1)??{id:crypto.randomUUID(),role:'user' as const,content:'Continue saved analysis: '+job.title};
         if(!turns.length){const next=[...messagesRef.current,origin];messagesRef.current=next;setMessages(next);void persistMessages(next);}

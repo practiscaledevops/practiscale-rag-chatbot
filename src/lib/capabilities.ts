@@ -86,7 +86,7 @@ export async function fetchCapabilityManifest(opts: { force?: boolean } = {}): P
       const reason = e instanceof Error ? e.message : "Brain unreachable";
       console.error("[capabilities] manifest fetch failed:", reason);
       // Keep serving the last live manifest if we have one; else the built-in list.
-      const value = cached?.value.source === "brain" ? cached.value : fallback(reason);
+      const value = cached?.value.source === "brain" ? {...cached.value,stale:true,reason} : fallback(reason);
       cached = { value, expiresAt: Date.now() + FAILURE_TTL_MS };
       return value;
     } finally {

@@ -1348,7 +1348,7 @@ function CapabilityRow({
 /** "Synced with Brain · vN" or the fallback warning with a retry. */
 function SyncNote({ manifest, onRetry }: { manifest: ResolvedCapabilityManifest; onRetry: () => Promise<void> }) {
   const [retrying, setRetrying] = useState(false);
-  if (manifest.source === "brain") {
+  if (manifest.source === "brain" && !manifest.stale) {
     return (
       <span className="inline-flex items-center gap-1 text-xs text-muted-foreground" title={`Fetched ${manifest.fetchedAt}`}>
         <CheckCircle2 size={12} className="text-success" />
@@ -1359,7 +1359,7 @@ function SyncNote({ manifest, onRetry }: { manifest: ResolvedCapabilityManifest;
   return (
     <span className="inline-flex items-center gap-1.5 text-xs text-warning" title={manifest.reason}>
       <AlertTriangle size={12} />
-      {manifest.reason === "demo mode" ? "Demo mode — showing built-in list" : "Brain unreachable — showing built-in list"}
+      {manifest.stale?"Refresh unavailable — showing last synced catalog":manifest.reason === "demo mode" ? "Demo mode — showing built-in list" : "Brain unreachable — showing built-in list"}
       <button
         type="button"
         disabled={retrying}

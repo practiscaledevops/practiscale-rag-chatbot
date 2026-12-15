@@ -66,6 +66,8 @@ export interface ResolvedCapabilityManifest extends CapabilityManifest {
   source: ManifestSource;
   /** Why the fallback is in use (demo mode, Brain error, timeout …). */
   reason?: string;
+  /** The last live catalog is retained after a failed refresh, not user grants. */
+  stale?: boolean;
   fetchedAt: string;
 }
 

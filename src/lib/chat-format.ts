@@ -31,17 +31,17 @@ export function friendlyError(err: { message?: string } | undefined): string {
  * unclosed block mid-stream by hiding the partial block until it completes.
  */
 export function parseOptions(content: string): { text: string; options: string[] } {
-  const closed = content.match(/```options[^\n]*\r?\n([\s\S]*?)```/);
+  const closed = content.match(/```options[^\n]*\r?\n([\s\S]*?)```/i);
   if (closed) {
     const options = closed[1]
       .split(/\r?\n/)
-      .map((l) => l.replace(/^\s*[-*\d.]+\s*/, "").trim())
+      .map((l) => l.replace(/^\s*(?:[-*]\s+|\d{1,2}[.)]\s+)/, "").trim())
       .filter(Boolean)
       .slice(0, 8);
     return { text: content.replace(closed[0], "").trimEnd(), options };
   }
   // Unclosed block while streaming: hide it until the closing fence arrives.
-  const open = content.match(/```options[\s\S]*$/);
+  const open = content.match(/```options[\s\S]*$/i);
   if (open && open.index !== undefined) {
     return { text: content.slice(0, open.index).trimEnd(), options: [] };
   }

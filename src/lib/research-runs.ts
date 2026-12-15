@@ -44,11 +44,11 @@ export function upsertResearchResult<T extends {id:string;role:string;content:st
   return [...messages,{...create(),role:'assistant',content}];
 }
 
-export async function readAuthorizedSavedAnalyses(ids: readonly string[], fetcher: typeof fetch = fetch): Promise<Array<{id:string;title:string}>> {
+export async function readAuthorizedSavedAnalyses(ids: readonly string[], fetcher: typeof fetch = fetch,signal?:AbortSignal): Promise<Array<{id:string;title:string}>> {
   const unique=[...new Set(ids)].filter(id=>/^[a-f0-9-]{36}$/i.test(id)).slice(0,20);
   const rows=await Promise.all(unique.map(async id=>{
     try{
-      const response=await fetcher('/api/jobs/'+encodeURIComponent(id),{cache:'no-store',signal:AbortSignal.timeout(15_000)});
+      const response=await fetcher('/api/jobs/'+encodeURIComponent(id),{cache:'no-store',signal:signal?AbortSignal.any([signal,AbortSignal.timeout(15_000)]):AbortSignal.timeout(15_000)});
       if(!response.ok)return null;
       const data=await response.json();
       return data.job?.id===id&&typeof data.job.title==='string'?{id,title:data.job.title}:null;
@@ -76,4 +76,11 @@ export function readResearchRuns(raw: string | null, userId: string, conversatio
 /** Panels and live status share the same owner/chat gate, including scope transitions. */
 export function visibleResearchRuns(runs:readonly ResearchRun[],userId:string,conversationId:string):ResearchRun[]{
   return runs.filter(run=>!run.hidden&&run.userId===userId&&run.conversationId===conversationId);
+}
+
+/** Bound storage by the newest scoped runs so a new active job survives reload. */
+export function researchRunsForStorage(runs:readonly ResearchRun[],userId:string,conversationId:string,limit=20):ResearchRun[]{
+ if(!userId||!conversationId)return [];
+ const unique=new Map<string,ResearchRun>();for(const run of runs)if(run.userId===userId&&run.conversationId===conversationId){unique.delete(run.id);unique.set(run.id,run);}
+ const bounded=Math.max(0,Math.floor(limit));return bounded?[...unique.values()].slice(-bounded):[];
 }

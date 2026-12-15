@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest';
-import { hasResearchResult, upsertResearchResult, visibleResearchRuns, readResearchRuns, researchStorageKey, researchOriginMatches, readAuthorizedSavedAnalyses } from '@/lib/research-runs';
+import { researchRunsForStorage, hasResearchResult, upsertResearchResult, visibleResearchRuns, readResearchRuns, researchStorageKey, researchOriginMatches, readAuthorizedSavedAnalyses } from '@/lib/research-runs';
 
 it('isolates saved analyses by both signed-in user and chat', () => {
   const now = Date.now();
@@ -53,4 +53,13 @@ it('never replaces a later follow-up if the legacy original attachment can no lo
  const messages=[{id:'question',role:'user',content:'A follow-up after compacted history'},{id:'answer',role:'assistant',content:'Keep this later answer\n\n'+marker}];
  const updated=upsertResearchResult(messages,run,'Corrected saved result','owner','chat',()=>({id:'restored-result',role:'assistant',content:''}));expect(updated).toHaveLength(3);expect(updated[1]).toBe(messages[1]);expect(updated[2].id).toBe('restored-result');
  expect(upsertResearchResult(updated,run,'Corrected saved result','owner','chat',()=>({id:'duplicate',role:'assistant',content:''}))).toBe(updated);
+});
+
+it('retains the newest20 scoped runs, including active preparations, across reload',()=>{
+ const runs=Array.from({length:25},(_,i)=>({id:'job-'+i,title:'Work',startedAt:i,userId:'owner',conversationId:'chat',preparing:i===24}));
+ const stored=researchRunsForStorage([...runs,{...runs[24],id:'foreign',conversationId:'other'}],'owner','chat');expect(stored).toHaveLength(20);expect(stored[0].id).toBe('job-5');expect(stored.at(-1)?.id).toBe('job-24');expect(stored.at(-1)?.preparing).toBe(true);expect(researchRunsForStorage(runs,'owner','chat',0)).toEqual([]);expect(researchRunsForStorage(runs,'','chat')).toEqual([]);
+});
+it('aborts legacy saved-analysis authorization reads without exposing delayed titles',async()=>{
+ const controller=new AbortController(),id='11111111-1111-4111-8111-111111111111';const fetcher=vi.fn().mockImplementation((_url,init)=>new Promise((_resolve,reject)=>init.signal.addEventListener('abort',()=>reject(new Error('aborted')))));
+ const pending=readAuthorizedSavedAnalyses([id],fetcher,controller.signal);controller.abort();expect(await pending).toEqual([]);expect(fetcher.mock.calls[0][1].signal.aborted).toBe(true);
 });

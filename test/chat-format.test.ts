@@ -2,6 +2,10 @@ import { describe, it, expect } from "vitest";
 import { parseOptions, friendlyError } from "@/lib/chat-format";
 
 describe("parseOptions", () => {
+  it('preserves counts, dates, percentages and decimals in selectable answers',()=>{
+    expect(parseOptions('Choose:\n```OPTIONS\n30 calls\n2026-12-16\n5%\n1.5 years\n-5%\n2026. November\n1) Last 5 days\n```').options).toEqual(['30 calls','2026-12-16','5%','1.5 years','-5%','2026. November','Last 5 days']);
+    expect(parseOptions('Choose:\n```OPTIONS\n30 calls').options).toEqual([]);
+  });
   it("lifts a closed options block out of the text and returns the choices", () => {
     const content =
       "Who are these reels for?\n\n```options\nPakistani recruitment audience\nHealthcare business owners\nBoth mixed across the 5\n```";
