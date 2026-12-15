@@ -1,5 +1,6 @@
 "use client";
 import {recoverSavedReply,recoveryTarget,type RecoveryTarget} from '@/lib/saved-reply-recovery';
+import {sourceFailureRetry} from '@/lib/source-failure-retry';
 import { visibleAnswerText } from "@/lib/answer-display";
 import {canRefreshHourlyAppointments} from '@/lib/report-actions';
 import { readResearchRuns, researchRunsForStorage, visibleResearchRuns, researchStorageKey, researchOriginMatches, upsertResearchResult, type ResearchRun } from '@/lib/research-runs';
@@ -759,7 +760,8 @@ export function ChatView({
   const [recoveredStreamError,setRecoveredStreamError]=useState<Error|null>(null);
   const [savedReplyRestored,setSavedReplyRestored]=useState(false);
   const displayError=error&&error!==recoveredStreamError?error:undefined;
-  const reportFailure = !busy && (data ?? []).some(e => e && typeof e === "object" && "type" in e && e.type === "report_error");
+  const retryNotice=!busy?sourceFailureRetry(messages,data??[]):null;
+  const reportFailure=!!retryNotice;
   const researchOffer = [...(data ?? [])].reverse().find(e => e && typeof e === "object" && "type" in e && e.type === "research_job_offer") as {query?:string}|undefined;
   const lastUserMessage = [...messages].reverse().find((message) => message.role === "user");
   const lastReportQuestion = lastUserMessage?.content ?? "";
@@ -2573,8 +2575,8 @@ export function ChatView({
                 )}
                 {reportFailure && !promptEdit && (
                   <div role="alert" className="mt-5 rounded-xl border border-warning/30 bg-warning/10 px-3.5 py-2.5 text-sm">
-                    <p>The report was not completed. Retry reads the sources again; your question is preserved.</p>
-                    <Button variant="secondary" size="sm" className="mt-2" onClick={regenerate}><RefreshCw size={14} />Retry report</Button>
+                    <p>{retryNotice?.message}</p>
+                    <Button variant="secondary" size="sm" className="mt-2" onClick={regenerate}><RefreshCw size={14} />{retryNotice?.label}</Button>
                   </div>
                 )}
                 {savedReplyRestored&&!displayError&&<p role="status" className="mt-4 text-xs text-muted-foreground">Saved reply restored after the connection was interrupted.</p>}
