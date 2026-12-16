@@ -115,8 +115,14 @@ export function fitChatContext(transcript: BrainMessage[],options?:{assistantMax
   const exactRecall = !!label || repeatPrompt.test(latest);
   const earlierComparison = comparisonFollowUp.test(latest) && older.some(message =>
     message.role === "user" && /\bpayroll\b/i.test(message.content) && /\bcall[ -]scoring\b/i.test(message.content));
+  // A follow-up can be just "give me ht", "top 3" or a writing brief.
+  // Keep the bounded, dated USER scope history even when the latest wording
+  // has no report keywords. The Brain still checks topic changes, signed
+  // selection lineage and current access before reusing any call IDs.
+  const earlierSelection = older.some(message => message.role === "user" &&
+    /\b(?:last|latest|most recent|newest|recent|aakhri|akhri)(?=\s|\d)[^.!?\n]{0,140}\bcalls?\b/i.test(message.content));
   const userTurns = exactRecall ? recallHistory(older, label)
-    : reportRequest.test(latest) || earlierComparison ? reportHistory(older) : [];
+    : reportRequest.test(latest) || earlierComparison || earlierSelection ? reportHistory(older) : [];
   const excerpts = exactRecall ? [] : relevantExcerpts(older, latest);
   const assistantCitations = (excerpts: Excerpt[]) => excerpts.filter(excerpt => excerpt.role === "assistant")
     .flatMap(excerpt => excerpt.citationIds ?? citationIds(excerpt.content));

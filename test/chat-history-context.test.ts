@@ -12,6 +12,30 @@ const filler = Array.from({ length: 36 }, (_, i) => [
 ]).flat();
 
 describe("compact chat requests", () => {
+  it.each(["give me 10 youtube video scripts of 5 5 minutes", "give me ht", "Top 3 in plain English"])(
+    "keeps the original call selection past the twelve-turn window for %s", latest => {
+      const first = turn("concerns, and pain points of the clients, from home care niche, Last 10 calls.");
+      const transcript = [first, answer("Invented assistant scope"),
+        turn("give me ht"), answer("HT"), turn("A consolidated list of client concerns and pain points"), answer("List"),
+        turn("Make it shorter. Top 3 only, in plain English, under 65 words."), answer("Summary"),
+        turn("Make it shorter. Top 3 only, in plain English, under 65 words."), answer("Summary"),
+        turn("Select the latest 10 calls again"), answer("Selected"), turn(latest)];
+      const packed = fitChatContext(transcript);
+      expect(packed.messages).toHaveLength(11);
+      expect(packed.messages[0].content).toBe("give me ht");
+      expect(packed.earlierContext?.userTurns).toEqual([{content:first.content,createdAt:at}]);
+    }
+  );
+
+  it("preserves intervening topic boundaries without sending long old messages into the selection planner", () => {
+    const first = turn("Analyze my latest 10 HT calls for pain points");
+    const packed = fitChatContext([first, answer("Summary"), turn("Another topic ".repeat(100)), answer("Draft"),
+      ...filler, turn("Write 10 scripts")]);
+    expect(packed.earlierContext?.userTurns?.slice(0, 2)).toEqual([
+      {content:first.content,createdAt:at},{content:"",createdAt:at}
+    ]);
+  });
+
   it("shrinks the model history and keeps source IDs attached to earlier matching quotes", () => {
     const policy = "Send the appointment reminder 2 hours before it starts. [" + citation + "]";
     const transcript = [turn("What is the appointment reminder policy?"), answer(policy), ...filler,
