@@ -133,3 +133,18 @@ it('keeps attachment identity only in persisted UI messages, forwarding the auth
  const id='11111111-1111-4111-8111-111111111111';const original={role:'assistant' as const,content:'Answer and qualification.\n\n[Research result attachment: '+id+']\n[Completed research job: '+id+']'};
  const out=fitMessagesForBrain([original]);expect(out[0].content).not.toContain('Research result attachment');expect(out[0].content).toContain('[Completed research job: '+id+']');expect(out[0].content).toContain('qualification');expect(original.content).toContain('Research result attachment');
 });
+
+it('allows complete long assistant history only with chat opt-in while explicit maxChars and user caps stay unchanged',()=>{
+ const script='Script material '.repeat(4000)+'\nSCRIPT 10 FINAL QUALIFICATION';
+ const input:BrainMessage[]=[{role:'user',content:'Write ten scripts'},{role:'assistant',content:script},{role:'user',content:'Rewrite script 10 with the same qualification.'}];
+ expect(script.length).toBeGreaterThan(40000);expect(script.length).toBeLessThan(90000);
+ expect(fitMessagesForBrain(input)[1].content).not.toContain('SCRIPT 10 FINAL QUALIFICATION');
+ const selected=fitMessagesForBrain(input,undefined,undefined,{assistantMaxChars:90000});
+ expect(selected[1].content).toBe(script);expect(selected[1].content).toContain('SCRIPT 10 FINAL QUALIFICATION');expect(input[1].content).toBe(script);
+ expect(selected.reduce((sum,m)=>sum+m.content.length,0)).toBeLessThanOrEqual(120000);
+ expect(fitMessagesForBrain(input,undefined,120,{assistantMaxChars:90000})[1].content).toHaveLength(120);
+ const large=[{role:'user' as const,content:'U'.repeat(95000)},{role:'assistant' as const,content:'A'.repeat(95000)}];
+ const bounded=fitMessagesForBrain(large,undefined,undefined,{assistantMaxChars:90000});
+ expect(bounded[0].content).toHaveLength(40000);expect(bounded[1].content).toHaveLength(90000);
+ expect(fitMessagesForBrain(large,undefined,undefined,{assistantMaxChars:200000})[1].content).toHaveLength(90000);
+});

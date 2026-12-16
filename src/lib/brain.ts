@@ -104,8 +104,10 @@ export interface BrainMessage {
  * wastes the request.
  */
 export const BRAIN_MAX_MESSAGES = 41;
-/** Longest single message the Brain accepts (characters). */
+/** Default per-message allowance shared by non-chat callers (characters). */
 export const BRAIN_MAX_MESSAGE_CHARS = 40_000;
+/** Chat-only assistant history allowance; the shared 120k turn budget remains. */
+export const BRAIN_CHAT_ASSISTANT_HISTORY_CHARS = 90_000;
 /** Marker that opens a compacted-history system message (the Brain honors these). */
 export const CONVERSATION_SUMMARY_PREFIX = "[Conversation summary]";
 
@@ -124,19 +126,21 @@ export function isConversationSummary(m: { role: string; content: string }): boo
  *   • above `maxMessages`, the summary (if any) stays first and only the most
  *     recent turns are kept after it; the kept window never opens on an
  *     assistant turn;
- *   • every turn is clipped to `maxChars`.
+ *   • every turn is clipped to `maxChars`; when omitted, the chat endpoint
+ *     may opt assistant history into 90k. Explicit maxChars always wins.
  * Returns new objects (the input is not mutated). Used ONLY for the upstream
  * call — the persisted history always keeps the full conversation.
  */
 export function fitMessagesForBrain(
   messages: BrainMessage[],
   maxMessages: number = BRAIN_MAX_MESSAGES,
-  maxChars: number = BRAIN_MAX_MESSAGE_CHARS
+  maxChars?: number,
+  options?:{assistantMaxChars?:number}
 ): BrainMessage[] {
   const kept = messages.filter((m) => m.role !== "system" || isConversationSummary(m));
   const clip = (m: BrainMessage): BrainMessage => ({
     role: m.role,
-    content: clipWithResearchReference(m.content, maxChars, m.role),
+    content: clipWithResearchReference(m.content,maxChars??(m.role==='assistant'&&options?.assistantMaxChars!==undefined?Math.min(BRAIN_CHAT_ASSISTANT_HISTORY_CHARS,options.assistantMaxChars):BRAIN_MAX_MESSAGE_CHARS),m.role),
     ...(m.createdAt ? { createdAt: m.createdAt } : {}),
   });
 

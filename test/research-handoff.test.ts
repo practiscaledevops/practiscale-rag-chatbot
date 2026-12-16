@@ -45,3 +45,27 @@ it('attributes saved Scoring reports instead of claiming new transcript verifica
  const html=renderToStaticMarkup(createElement(GenerationReceipt,{receipt:{mode:'background workflow',evidenceMode:'saved_scoring'}}));
  expect(html).toContain('saved Scoring reports');expect(html).toContain('existing analysis');expect(html).not.toContain('transcripts');
 });
+
+const knownProjection='Focused whole-section projection: every selected call retains complete available summaries, root-cause/blocker judgments, buying journey, missed opportunities and coaching sections. Phase scorecards, all-fixes lists and strengths are omitted only for this focused task. Do not claim exhaustive full-report analysis or cite omitted sections. QA judgments are source-reported interpretations, not independently verified buyer beliefs or causes.';
+it('explains known focused Scoring coverage in human terms without losing omitted-section or QA limitations',()=>{
+ for(const capturedAt of [undefined,'2026-12-16T01:00:00Z']){
+  const html=renderToStaticMarkup(createElement(GenerationReceipt,{receipt:{model:'writer',sourceProjection:{profile:'focused_concerns_coaching',limitation:knownProjection},callSelectionMode:'same_membership_current_facts'},capturedAt}));
+  expect(html).not.toContain('Focused whole-section projection');expect(html).not.toContain('Do not claim');
+  expect(html).toContain('For every selected call');expect(html).toContain('complete available summaries');expect(html).toContain('Phase scorecards, all-fixes lists and strengths were left out');
+  expect(html).toContain('omitted sections do not support this answer');expect(html).toContain('do not independently establish buyers');expect(html).toContain('what caused an outcome');
+  expect(html).toContain(capturedAt?'report data was rechecked when this answer was prepared':'report data rechecked for this answer');
+ }
+});
+it('leaves unknown projection text and custom warning tails intact',()=>{
+ const custom=knownProjection+' Additional restriction: two calls lack the coaching section.';
+ const html=renderToStaticMarkup(createElement(GenerationReceipt,{receipt:{model:'writer',sourceProjection:{profile:'focused_concerns_coaching',limitation:custom},warnings:['Custom warning: June source dates remain uncertain.']}}));
+ expect(html).toContain(custom);expect(html).toContain('Custom warning: June source dates remain uncertain.');
+});
+it('distinguishes a fresh selection from the same membership and dates historical selection claims',()=>{
+ const live=renderToStaticMarkup(createElement(GenerationReceipt,{receipt:{model:'writer',callSelectionMode:'fresh_latest',sourceProjection:{limitation:'Complete saved report sections supplied; no task projection applied.'}}}));
+ expect(live).toContain('Fresh selection · latest matching calls for this answer.');expect(live).toContain('All available saved report sections');
+ const saved=renderToStaticMarkup(createElement(GenerationReceipt,{receipt:{model:'writer',callSelectionMode:'fresh_latest'},capturedAt:'2026-12-16T01:00:00Z'}));
+ expect(saved).toContain('when this answer was prepared');expect(saved).toContain('Historical answer snapshot');
+ const unknown=renderToStaticMarkup(createElement(GenerationReceipt,{receipt:{model:'writer',callSelectionMode:'unknown'}}));
+ expect(unknown).not.toContain('Fresh selection');expect(unknown).not.toContain('Same selected calls');
+});

@@ -151,6 +151,12 @@ afterEach(() => {
 });
 
 describe("POST /api/chat — server-side save of a finished turn", () => {
+  it('keeps script ten at the end of long assistant history in the actual chat request',async()=>{
+    const script='Spoken script body. '.repeat(3000)+'SCRIPT TEN FINAL QUALIFICATION';
+    const history=[{role:'user',content:'Write ten five-minute scripts.'},{role:'assistant',content:script},{role:'user',content:'Rewrite script ten and keep its final qualification.'}];
+    seed(history);await sendTurn(history,'Rewritten script ten.');
+    expect(m.brainChat.mock.calls[0][0].find((row:any)=>row.role==='assistant').content).toBe(script);
+  });
   it('saves a bounded receipt with its completed answer when no view remains mounted',async()=>{
     seed([{role:'user',content:'q1'}]);
     await (await startTurn([{role:'user',content:'q1'}],'A1',[{type:'generation_receipt',model:'writer',mode:'analysis',sourceReports:[{report:'performance',from:'2026-11-01',through:'2026-11-30'}],apiKey:'never-store',callSelectionToken:'opaque.signed'}]))();

@@ -100,13 +100,13 @@ function relevantExcerpts(messages: BrainMessage[], query: string): Excerpt[] {
 }
 
 /** Request-only window. The chat's full transcript remains the save input. */
-export function fitChatContext(transcript: BrainMessage[]): { messages: BrainMessage[]; earlierContext?: EarlierChatContext } {
+export function fitChatContext(transcript: BrainMessage[],options?:{assistantMaxChars?:number}): { messages: BrainMessage[]; earlierContext?: EarlierChatContext } {
   const turns = transcript.filter(message => message.role === "user" || message.role === "assistant");
   const latest = [...turns].reverse().find(message => message.role === "user")?.content.trim() ?? "";
-  const legacy = fitMessagesForBrain(transcript);
+  const legacy = fitMessagesForBrain(transcript,undefined,undefined,options);
   const hasSummary = !!legacy[0] && isConversationSummary(legacy[0]);
   const messages = !broadHistory.test(latest) && legacy.length > RECENT_TURNS + Number(hasSummary)
-    ? fitMessagesForBrain(transcript, RECENT_TURNS + Number(hasSummary))
+    ? fitMessagesForBrain(transcript, RECENT_TURNS + Number(hasSummary),undefined,options)
     : legacy;
   if (hasSummary) messages[0] = { ...messages[0], content: clipSummary(messages[0].content, 12_000) };
 

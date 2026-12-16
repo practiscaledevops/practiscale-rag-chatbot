@@ -1,4 +1,5 @@
 import {metadataFromEvents,metadataForAnswer} from '@/lib/response-metadata-server';
+import {BRAIN_CHAT_ASSISTANT_HISTORY_CHARS} from '@/lib/brain';
 import {withAssistantStreamIdentity} from '@/lib/assistant-stream-identity';
 // POST /api/chat — the chatbot's own endpoint.
 //
@@ -404,7 +405,7 @@ export async function POST(req: Request) {
     let demo: Response | undefined;
     if (process.env.NODE_ENV !== "production" && demoBrain && /^http:\/\/127\.0\.0\.1:\d{1,5}$/.test(demoBrain)
       && prior.success && !attachmentNames.length) {
-      const { messages: fittedMessages, earlierContext } = fitChatContext(prior.data);
+      const { messages: fittedMessages, earlierContext } = fitChatContext(prior.data,{assistantMaxChars:BRAIN_CHAT_ASSISTANT_HISTORY_CHARS});
       const savedConversation = await hasSavedAnswer(await createSupabaseServerClient(), demoConversation, DEMO_USER_ID, fittedMessages, req.signal);
       const upstream = await fetch(`${demoBrain}/api/v1/chat`, {
         method: "POST",
@@ -464,7 +465,7 @@ export async function POST(req: Request) {
   // Forward only the sanitized turns upstream.
   const safeMessages = parsed.data.messages;
   // Keep the full transcript for persistence and send a smaller model window.
-  const { messages: brainMessages, earlierContext } = fitChatContext(safeMessages.map(({role,content,createdAt})=>({role,content,createdAt})));
+  const { messages: brainMessages, earlierContext } = fitChatContext(safeMessages.map(({role,content,createdAt})=>({role,content,createdAt})),{assistantMaxChars:BRAIN_CHAT_ASSISTANT_HISTORY_CHARS});
   if (brainMessages.length === 0) {
     return Response.json({ error: "Invalid request", detail: "No messages to send." }, { status: 400 });
   }

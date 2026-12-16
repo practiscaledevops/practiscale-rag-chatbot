@@ -82,3 +82,12 @@ describe("compact chat requests", () => {
     expect(fitChatContext([...history, prompt]).earlierContext?.citationIds).toEqual([citation]);
   });
 });
+
+it('preserves the end of a long script in both chat request history windows without changing default callers',()=>{
+ const script='Spoken script text. '.repeat(3000)+'END OF SCRIPT TEN';
+ const recent=[turn('Write ten complete scripts.'),answer(script),turn('Rewrite script ten.')];
+ expect(fitChatContext(recent).messages[1].content).not.toContain('END OF SCRIPT TEN');
+ const expanded=fitChatContext(recent,{assistantMaxChars:90000});expect(expanded.messages[1].content).toBe(script);
+ const long=[...filler,...recent];
+ expect(fitChatContext(long,{assistantMaxChars:90000}).messages.find(m=>m.role==='assistant'&&m.content.includes('END OF SCRIPT TEN'))?.content).toBe(script);
+});

@@ -12,7 +12,8 @@ import {isHistoricalAudit,isCallResearchJob} from '@/lib/historical-audit';
 import {HistoricalAuditDialog} from './HistoricalAuditDialog';
 
 
-import { AnswerProgress } from "@/components/AnswerProgress";
+import { AnswerProgress,StreamingSeriesProgress } from "@/components/AnswerProgress";
+import {latestAnswerStatus} from '@/lib/answer-status';
 import { useChat, type Message } from "@ai-sdk/react";
 import { memo, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -867,7 +868,7 @@ export function ChatView({
   // render (hiding only; withholding them is the server's job).
   const activity = useMemo(() => {
     const items = (Array.isArray(data) ? data : []) as Array<Record<string, unknown>>;
-    let label: string | null = null;
+    const {label,seriesProgress}=latestAnswerStatus(items);
     let sourcesCount: number | null = null;
     let sources: SourceItem[] = [];
     let reportScope: ReportScope | null = null;
@@ -880,7 +881,6 @@ export function ChatView({
     let conflicts: ConflictPair[] = [];
     let performance: PerformanceMetric[] = [];
     for (const it of items) {
-      if (it?.type === "status" && typeof it.label === "string") label = it.label;
       if (it?.type === "report_scope") {
         const parsed = reportScopeEvent.safeParse(it);
         if (parsed.success) reportScope = parsed.data;
@@ -910,7 +910,7 @@ export function ChatView({
         sourcesCount = it.count as number;
       }
     }
-    return { label, sourcesCount, sources, reportScope, confidence, routedTier, modeInfo, learning, conflicts, performance };
+    return { label,seriesProgress, sourcesCount, sources, reportScope, confidence, routedTier, modeInfo, learning, conflicts, performance };
   }, [data, canSeeConflicts, canSeePerformance, canSaveLearning]);
 
   const [learningStates, setLearningStates] = useState<Record<string, LearningCardState>>({});
@@ -2574,6 +2574,7 @@ export function ChatView({
                       </div>
                     </li>
                   )}
+                  {!promptEdit&&busy&&!waitingForText&&activity.seriesProgress&&activity.label&&<li><StreamingSeriesProgress busy={busy} hasAnswerText={!waitingForText} label={activity.label} seriesProgress={activity.seriesProgress}/></li>}
                 </ul>
 
                 {!busy && canRefreshAppointments && (

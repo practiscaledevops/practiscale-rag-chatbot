@@ -93,10 +93,20 @@ export function SavedGenerationReceipt({metadata,answerText}:{metadata:unknown;a
  useEffect(()=>{let active=true;void validatedHistoricalMetadata(metadata,answerText).then(value=>{if(active)setVerified(value?{answer:answerText,metadata:value}:null);}).catch(()=>{if(active)setVerified(null);});return()=>{active=false;};},[metadata,answerText]);
  return verified?.answer===answerText&&verified.metadata.receipt?<GenerationReceipt receipt={verified.metadata.receipt} answerText={answerText} capturedAt={verified.metadata.capturedAt}/>:null;
 }
+/** Translate only the known server wording; a custom qualification must not
+ * disappear merely because it shares a profile or starts with the same text. */
+function projectionExplanation(value:unknown):string|undefined{
+ if(!value||typeof value!=='object'||!('limitation' in value)||typeof value.limitation!=='string')return;
+ const focused='Focused whole-section projection: every selected call retains complete available summaries, root-cause/blocker judgments, buying journey, missed opportunities and coaching sections. Phase scorecards, all-fixes lists and strengths are omitted only for this focused task. Do not claim exhaustive full-report analysis or cite omitted sections. QA judgments are source-reported interpretations, not independently verified buyer beliefs or causes.';
+ if(value.limitation===focused)return 'For every selected call, this answer uses complete available summaries, the Scoring app’s assessments of blockers and root causes, buying journey, missed opportunities and coaching sections. Phase scorecards, all-fixes lists and strengths were left out for this task. Coverage is limited to the included sections; the omitted sections do not support this answer. The app’s QA assessments are interpretations and do not independently establish buyers’ beliefs or what caused an outcome.';
+ if(value.limitation==='Complete saved report sections supplied; no task projection applied.')return 'All available saved report sections were included for this answer.';
+ return value.limitation;
+}
 export function GenerationReceipt({ receipt, answerText,capturedAt }: { receipt: Record<string, unknown>; answerText?: string;capturedAt?:string }) {
   const words=answerWordCount(receipt.words,answerText);
   if (receipt.mode === "background workflow") return <div role="status" className="mt-3 rounded-xl border border-border p-3 text-sm text-muted-foreground">{receipt.evidenceMode==='saved_scoring'?'Preparing the authorized saved Scoring reports. The answer will use their existing analysis.':'Preparing authorized company records in the saved workflow. The answer will appear after the selected evidence is read and checked.'}</div>;
   const warnings = Array.isArray(receipt.warnings) ? receipt.warnings.filter((s): s is string => typeof s === "string") : [];
+  const projection=projectionExplanation(receipt.sourceProjection);
   const actualModel = typeof receipt.model === 'string' ? receipt.model : null;
   const selectedModel = typeof receipt.requestedModel === 'string' ? receipt.requestedModel : null;
   const repairModel = typeof receipt.repairModel === 'string' ? receipt.repairModel : actualModel;
@@ -119,7 +129,9 @@ export function GenerationReceipt({ receipt, answerText,capturedAt }: { receipt:
     <div className="mt-2 space-y-1">
       {capturedAt&&<p>Historical answer snapshot · captured <time dateTime={capturedAt}>{capturedAt}</time>. Source checks below describe that saved answer, not a fresh lookup.</p>}
       {receipt.sourceBasis==='saved_scoring_reports'&&<p>Source basis: existing saved Scoring reports{typeof receipt.savedScoringReportsRead==='number'?` · ${receipt.savedScoringReportsRead} read`:''}.</p>}
-      {Boolean(receipt.sourceProjection)&&typeof receipt.sourceProjection==='object'&&receipt.sourceProjection!==null&&'limitation' in receipt.sourceProjection&&typeof receipt.sourceProjection.limitation==='string'&&<p>{receipt.sourceProjection.limitation}</p>}
+      {receipt.callSelectionMode==='same_membership_current_facts'&&<p>{capturedAt?'Used the same selected calls; report data was rechecked when this answer was prepared.':'Same selected calls · report data rechecked for this answer.'}</p>}
+      {receipt.callSelectionMode==='fresh_latest'&&<p>{capturedAt?'Used a fresh selection of the latest matching calls when this answer was prepared.':'Fresh selection · latest matching calls for this answer.'}</p>}
+      {projection&&<p>{projection}</p>}
       <p>Model: {String(receipt.model)} · Mode: {String(receipt.mode)}</p>
       {selectedModel && actualModel && selectedModel !== actualModel && <p>Selected writer: {selectedModel}; quality repair: {repairModel}.</p>}
       {verificationModel && verificationModel !== actualModel && <p>Verification model: {verificationModel}.</p>}
