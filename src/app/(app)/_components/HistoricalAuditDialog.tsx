@@ -1,17 +1,8 @@
 "use client";
-import { selectedCallsLabel } from "@/lib/answer-display";
 import { useEffect, useRef, useState } from 'react';
 import { researchRequestWithRecovery } from '@/lib/research-recovery';
 import { parseOptions } from '@/lib/chat-format';
-import { AlertTriangle, CheckCircle2, Loader2 } from 'lucide-react';
-
-interface ResearchPreview {
-  calls: number;
-  note: string;
-  workflow?: string;
-  evidenceMode?: string;
-  selectionLimitation?: string;
-}
+import { AlertTriangle, Loader2 } from 'lucide-react';
 
 export function HistoricalAuditDialog({ query, timeZone, onClose, onStarted, requestId: savedRequestId, conversationId, originTurnId, onClarification, history }: {
   history?: {role: 'user'|'assistant'|'system';content:string;createdAt?:string}[];
@@ -28,13 +19,10 @@ export function HistoricalAuditDialog({ query, timeZone, onClose, onStarted, req
   const [other, setOther] = useState('');
   const [effectiveQuery, setEffectiveQuery] = useState(query);
   const [selectionNeeded, setSelectionNeeded] = useState(false);
-  const [preview, setPreview] = useState<ResearchPreview | null>(null);
   const [error, setError] = useState('');
-  const [busy, setBusy] = useState(false);
   const [retry, setRetry] = useState(0);
   const [initialRequestId] = useState(() => savedRequestId ?? crypto.randomUUID());
   const requestId = useRef(initialRequestId);
-  const started = useRef(false);
   const historyRef=useRef(history);historyRef.current=history;
   const onStartedRef = useRef(onStarted);
   onStartedRef.current = onStarted;
@@ -42,40 +30,30 @@ export function HistoricalAuditDialog({ query, timeZone, onClose, onStarted, req
   useEffect(() => {
     const cancel = new AbortController();
     setRecovery('');
-    setPreview(null);
     setError('');
     setSelectionNeeded(false);
-    setBusy(false);
-    started.current = false;
     async function prepare() {
-      let requestedStart=false;
       try {
-        const {response,data}=await researchRequestWithRecovery({body:{query:effectiveQuery,timeZone,action:'preview',conversationId,originTurnId,history:historyRef.current},signal:cancel.signal,stage:'preview',onRetry:setRecovery});
-        setRecovery('');
+        // Start performs authorization, selection and ambiguity checks itself.
+        // A separate preview would read the roster twice and could select a
+        // different set when a new report arrives between requests.
+        const {response,data}=await researchRequestWithRecovery({
+          body:{query:effectiveQuery,timeZone,action:'start',budgetMode:'automatic',
+            requestId:requestId.current,conversationId,originTurnId,history:historyRef.current},
+          signal:cancel.signal,stage:'start',onRetry:setRecovery,
+        });
         if (cancel.signal.aborted) return;
-        if (!response.ok || !data.preview) {
+        if (!response.ok || !data.job?.id) {
           setSelectionNeeded(response.status === 409 && /recording times/i.test(data.error ?? ''));
-          throw Error(data.error ?? 'Call selection is temporarily unavailable.');
+          throw Error(data.error ?? 'Could not start analysis. Retry to recover the saved request.');
         }
-        setPreview(data.preview);
-        if (!data.preview.calls) throw Error('No authorized calls match this selection. Update the request to choose another consultant or period.');
-        if (started.current) return;
-        started.current = true;
-        requestedStart=true;
-        setBusy(true);
-        // The user's analysis request already authorizes starting. A stable ID
-        // lets a retry find the same saved job after a response is interrupted.
-        const {response:startResponse,data:result}=await researchRequestWithRecovery({body:{query:effectiveQuery,timeZone,action:'start',budgetMode:'automatic',requestId:requestId.current,conversationId,originTurnId,history:historyRef.current},signal:cancel.signal,stage:'start',onRetry:setRecovery});
-        setRecovery('');
-        if (cancel.signal.aborted) return;
-        if (!startResponse.ok || !result.job) throw Error(result.error ?? 'Could not start analysis. Retry to recover the saved request.');
-        onStartedRef.current(result.job);
+        onStartedRef.current(data.job);
       } catch (error) {
         if (!cancel.signal.aborted) setError(error instanceof Error&&/Timeout|Abort/.test(error.name)
-          ? requestedStart?'The start response took too long. Your request may already be saved. Retry to check the same request without starting a duplicate.':'The call-selection check took too long. Retry to check the selection again.'
+          ? 'The start response took too long. Retry to check the same saved request without starting a duplicate.'
           : error instanceof Error ? error.message : 'Could not prepare analysis.');
       } finally {
-        if (!cancel.signal.aborted) { setBusy(false); setRecovery(''); }
+        if (!cancel.signal.aborted) setRecovery('');
       }
     }
     void prepare();
@@ -86,15 +64,13 @@ export function HistoricalAuditDialog({ query, timeZone, onClose, onStarted, req
   return <section role="region" aria-label="Preparing call analysis" className="mt-4 w-full rounded-2xl border border-border bg-background p-5">
       <div className="flex items-start gap-3">
         <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-accent/10 text-accent">{error ? <AlertTriangle size={20} /> : <Loader2 size={20} className="animate-spin" />}</span>
-        <div><h2  className="text-lg font-semibold">{preview?.evidenceMode==='saved_scoring'?'Reading saved Scoring reports':'Preparing your call analysis'}</h2><p className="mt-1 text-sm text-muted-foreground">Your request and deliverables are preserved.</p></div>
+        <div><h2  className="text-lg font-semibold">Preparing your call analysis</h2><p className="mt-1 text-sm text-muted-foreground">Your request and deliverables are preserved.</p></div>
       </div>
       <div role="status" aria-live="polite" className="mt-5 rounded-xl border border-border bg-surface-muted/40 p-4">
-        <p className="flex items-center gap-2 text-sm">{preview ? <CheckCircle2 size={16} className="text-accent" /> : error?<AlertTriangle size={16}/>:<Loader2 size={16} className="animate-spin" />}{preview ? selectedCallsLabel(preview.calls) : error?'Call selection has not been confirmed.':'Checking the call selection…'}</p>
+        <p className="flex items-center gap-2 text-sm">{error?<AlertTriangle size={16}/>:<Loader2 size={16} className="animate-spin" />}{error?'Call selection has not been confirmed.':'Checking access and starting your analysis…'}</p>
         {recovery&&<p className="mt-3 text-sm text-muted-foreground">{recovery}</p>}
-        {busy && !recovery && <p className="mt-3 flex items-center gap-2 text-sm"><Loader2 size={16} className="animate-spin text-accent" />Saving tasks and starting analysis…</p>}
       </div>
       <p className="mt-4 text-sm text-muted-foreground">I’m checking the selected calls, then I’ll prepare and verify your result. You can keep chatting while this runs.</p>
-      {preview?.selectionLimitation && <p className="mt-3 text-sm text-warning">{preview.selectionLimitation}</p>}
       {error && <p role="alert" className="mt-3 rounded-xl bg-danger/5 p-3 text-sm text-danger">{error}</p>}
       {selectionNeeded && <button type="button" className="mt-3 w-full rounded-lg border border-border px-3 py-2 text-sm" onClick={() => {
         requestId.current = crypto.randomUUID();
