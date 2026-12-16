@@ -3,6 +3,17 @@ import {createElement} from 'react';
 import {renderToStaticMarkup} from 'react-dom/server';
 import {GenerationReceipt} from '@/app/(app)/_components/CreativeStudio';
 
+it('labels a follow-up about counting rules without implying another data query',()=>{
+ const html=renderToStaticMarkup(createElement(GenerationReceipt,{receipt:{mode:'Report explanation',model:'none',evidenceDocuments:0}}));
+ expect(html).toContain('Previous comparison · Counting rules only · No new records read');
+ expect(html).not.toContain('0 source documents');
+});
+it('labels a single playbook citation in the singular',()=>{
+ const html=renderToStaticMarkup(createElement(GenerationReceipt,{receipt:{model:'writer',words:54,evidenceDocuments:1}}));
+ expect(html).toContain('54 words · 1 source document');
+ expect(html).not.toContain('1 source documents');
+});
+
 it('distinguishes an unstarted research workflow from a completed zero-source answer', () => {
   const html = renderToStaticMarkup(createElement(GenerationReceipt, {receipt:{mode:'background workflow',model:'none'}}));
   expect(html).toContain('saved workflow');

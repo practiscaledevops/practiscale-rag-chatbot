@@ -107,6 +107,13 @@ export function GenerationReceipt({ receipt, answerText,capturedAt }: { receipt:
   const words=answerWordCount(receipt.words,answerText);
   const sourceSummary=receiptSourceSummary(receipt,Boolean(capturedAt));
   const serverMs=responseTimeMs(receipt.timing);
+  const wordLabel=words===undefined?'Word count unavailable':words===1?'1 word':words+' words';
+  const documentLabel=receipt.evidenceDocuments===1?'1 source document':String(receipt.evidenceDocuments ?? 0)+' source documents';
+  if(receipt.mode==='Report explanation'&&receipt.model==='none'&&receipt.evidenceDocuments===0){
+    return <div role="note" aria-label="Answer source summary" className="mt-3 break-words text-xs text-muted-foreground">
+      Previous comparison · Counting rules only · No new records read
+    </div>;
+  }
   if (receipt.mode === "background workflow") return <div role="status" className="mt-3 rounded-xl border border-border p-3 text-sm text-muted-foreground">{receipt.evidenceMode==='saved_scoring'?'Preparing the authorized saved Scoring reports. The answer will use their existing analysis.':'Preparing authorized company records in the saved workflow. The answer will appear after the selected evidence is read and checked.'}</div>;
   const warnings = Array.isArray(receipt.warnings) ? receipt.warnings.filter((s): s is string => typeof s === "string") : [];
   const projection=projectionExplanation(receipt.sourceProjection);
@@ -130,7 +137,7 @@ export function GenerationReceipt({ receipt, answerText,capturedAt }: { receipt:
   return <div className="mt-3 min-w-0">
     {sourceSummary&&<div role="note" aria-label="Answer source summary" className="mb-2 min-w-0 break-words text-xs text-muted-foreground">{sourceSummary}</div>}
     <details className="rounded-xl border border-border p-3 text-xs text-muted-foreground">
-    <summary className="cursor-pointer font-medium">Answer details · {words===undefined?'Word count unavailable':words+' words'} · {String(receipt.evidenceDocuments ?? 0)} source documents{sourceReports.length > 0 ? ` · ${sourceReports.length} ${capturedAt?'saved':'live'} Payroll ${sourceReports.length === 1 ? 'report' : 'reports'}` : ''}{typeof receipt.overlapPercent === 'number' ? ` · ${receipt.overlapPercent}% wording overlap` : ''}</summary>
+    <summary className="cursor-pointer font-medium">Answer details · {wordLabel} · {documentLabel}{sourceReports.length > 0 ? ` · ${sourceReports.length} ${capturedAt?'saved':'live'} Payroll ${sourceReports.length === 1 ? 'report' : 'reports'}` : ''}{typeof receipt.overlapPercent === 'number' ? ` · ${receipt.overlapPercent}% wording overlap` : ''}</summary>
     <div className="mt-2 space-y-1">
       {capturedAt&&<p>Historical answer snapshot · captured <time dateTime={capturedAt}>{capturedAt}</time>. Source checks below describe that saved answer, not a fresh lookup.</p>}
       {serverMs!==null&&<p>Server processing time · {(serverMs/1000).toFixed(1)} s</p>}
