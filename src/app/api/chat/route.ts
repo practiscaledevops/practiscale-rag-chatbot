@@ -304,6 +304,27 @@ async function captureAndSaveTurn(
   await new Promise((r) => setTimeout(r, 2500));
   try {
     const supabase = await createSupabaseServerClient();
+    // When a client save lands between our position read and version claim,
+    // re-check that exact position. The RPC also requires a unique matching
+    // assistant stream ID, timestamp, owner and full text under the thread lock.
+    const attachReceipt = async (
+      saved?: {content: string | null; created_at: string},
+      preceding?: {content: string | null; created_at: string}
+    ) => {
+      const user=[...priorMessages].reverse().find(row=>row.role==='user');
+      if (!responseMetadata?.assistantMessageId || !saved || !preceding || !user ||
+          preceding.content!==user.content || !metadataForAnswer(responseMetadata,saved.content??'')) return;
+      const sent=Date.parse(preceding.created_at), received=Date.parse(saved.created_at);
+      // Bubble times originate in the browser. A clock behind the server must
+      // not invalidate a completed turn when its original user time matches.
+      if (!Number.isFinite(sent) || !(received > sent) ||
+          (user.createdAt ? sent!==Date.parse(user.createdAt) : received<attemptStartedAt)) return;
+      const patch={p_conversation_id:conversationId,p_rows:{response_metadata_patch:{content:text,created_at:saved.created_at,response_metadata:responseMetadata}}};
+      const result=await supabase.rpc('replace_conversation_messages',patch);
+      if(result.error && ['55P03','40001','40P01','57014'].includes(result.error.code)){
+        await supabase.rpc('replace_conversation_messages',patch);
+      }
+    };
     const { data: roleRows, error: rolesErr } = await supabase
       .from("messages")
       .select("id, role")
@@ -332,12 +353,7 @@ async function captureAndSaveTurn(
       if (turnAlreadySaved(rows, priorMessages, text)) {
         const saved=contentRows?.find(row=>row.id===stored[idx].id);
         const preceding=prev>=0?contentRows?.find(row=>row.id===stored[prev].id):undefined;
-        const user=[...priorMessages].reverse().find(row=>row.role==='user');
-        // Never annotate a stopped partial, another attempt, or an ambiguous
-        // old identical answer. Exact text/time guards complement owned RLS.
-        if(responseMetadata&&saved&&metadataForAnswer(responseMetadata,saved.content??'')&&Date.parse(saved.created_at)>=attemptStartedAt&&user?.createdAt&&preceding?.content===user.content&&Date.parse(preceding.created_at)===Date.parse(user.createdAt)){
-          await supabase.rpc('replace_conversation_messages',{p_conversation_id:conversationId,p_rows:{response_metadata_patch:{content:text,created_at:saved.created_at,response_metadata:responseMetadata}}});
-        }
+        await attachReceipt(saved,preceding);
         return;
       }
     }
@@ -359,9 +375,15 @@ async function captureAndSaveTurn(
       const version = conv?.updated_at ? String(conv.updated_at) : "";
       const { data: current, error: currentErr } = await supabase
         .from("messages")
-        .select("role, content")
+        .select("role, content, created_at")
         .eq("conversation_id", conversationId)
         .order("created_at", { ascending: true });
+      if(!currentErr && current && turnAlreadySaved(current,priorMessages,text)){
+        const currentRoles=current.map(row=>row.role);
+        const answerIndex=storedAnswerIndex(currentRoles,priorMessages.map(row=>row.role));
+        await attachReceipt(current[answerIndex],current[previousTurnIndex(currentRoles,answerIndex)]);
+        return;
+      }
       if (!version || currentErr || !storedLeadsTo((current ?? []) as StoredTurnRow[], priorMessages)) return;
       if (!(await claimThread(supabase, conversationId, version))) return;
     }

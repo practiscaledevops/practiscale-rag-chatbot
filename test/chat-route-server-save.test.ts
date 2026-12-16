@@ -173,6 +173,18 @@ describe("POST /api/chat — server-side save of a finished turn", () => {
     await finish();
     expect(store().messages[1]).toMatchObject({id:'a',content:'A1',created_at:savedAt,response_metadata:{receipt:{model:'writer'}}});
   });
+  it('binds receipts to stream identity across clock skew and never labels a different retry',async()=>{
+    const userTime=new Date(Date.now()-20000).toISOString();
+    const savedTime=new Date(Date.now()-15000).toISOString();
+    for(const sameAttempt of [false,true]){
+      seed([{role:'user',content:'q1'}]);
+      const finish=await startTurn([{role:'user',content:'q1',createdAt:userTime}],'A1',[{type:'generation_receipt',model:'writer',callSelectionToken:'selection'}]);
+      const assistantMessageId=sameAttempt?finish.assistantMessageId:'a-different-attempt';
+      store().messages=[{id:'u',conversation_id:CONVERSATION_ID,user_id:USER_ID,role:'user',content:'q1',created_at:userTime},{id:'a',conversation_id:CONVERSATION_ID,user_id:USER_ID,role:'assistant',content:'A1',created_at:savedTime,response_metadata:{version:1,assistantMessageId}}];
+      await finish();
+      expect(JSON.stringify(store().messages[1].response_metadata).includes('selection')).toBe(sameAttempt);
+    }
+  });
   it('does not attach a completed receipt to a stopped partial or an older identical answer',async()=>{
     const userTime=new Date(Date.now()-1000).toISOString();
     for(const [content,date] of [['A',new Date(Date.now()+1).toISOString()],['A1',new Date(Date.now()-500).toISOString()]]){
