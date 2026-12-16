@@ -48,6 +48,7 @@ import { getCeoMemory } from "@/lib/ceo-memory";
 import { loadProjectContext } from "@/lib/project-context";
 import { audit } from "@/lib/audit";
 import { fetchBrainModels, isSelectionAllowed, retiredModelSelectionReason } from "@/lib/models";
+import { creditFallbackModels } from "@/lib/credit-fallback";
 import { CHAT_LIMIT_BOUNDS, loadWorkspaceSettings } from "@/lib/settings";
 import { OUTPUT_TYPES, type OutputType } from "@/lib/output-types";
 import { meterStreamAndRecord, type UsageContext } from "@/lib/usage";
@@ -729,7 +730,8 @@ export async function POST(req: Request) {
     earlierContext,
     parsed.data.callSelectionToken,
     savedConversation ? owned?.latestSavedMessage?.payrollEdit : undefined,
-    owned?.id
+    owned?.id,
+    creditFallbackModels(catalog, profile.permissions, profile.canUseAllModels, settings.disabledModels)
     );
   } catch (error) {
     if (requestSignal.aborted) return new Response(null, { status: 499 });

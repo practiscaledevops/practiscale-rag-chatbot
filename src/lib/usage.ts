@@ -14,6 +14,7 @@
 
 import { createSupabaseServiceClient } from "@/lib/supabase-server";
 import { costUsd, type PricingOverrideRate } from "@/lib/pricing";
+import { fallbackReceipt } from "./fallback-receipt";
 
 /** Token counts recovered from the stream's finish part. */
 export interface FinishUsage {
@@ -154,8 +155,28 @@ export async function meterStreamAndRecord(
 
     const usage = parseFinishUsage(tail);
     if (!usage) return; // aborted / no finish part — nothing to meter
-    await recordUsageEvent(ctx, usage);
+    // Response headers are sent before a provider can reject the writer.
+    // Only trust an explicit service data part, never text from the assistant.
+    const writer = fallbackWriter(tail);
+    await recordUsageEvent(writer ? {
+      ...ctx, model: writer, provider: writer.startsWith("claude-") ? "anthropic" : "openai",
+    } : ctx, usage);
   } catch (err) {
     console.error("[usage] metering stream error:", err);
+  }
+}
+
+export function fallbackWriter(tail: string) {
+  for (const line of tail.split("\n")) {
+    if (!line.startsWith("2:") || !line.includes("providerFallback")) continue;
+    try {
+      const parts = JSON.parse(line.slice(2));
+      if (!Array.isArray(parts)) continue;
+      for (const part of parts) {
+        if (part?.type !== "generation_receipt") continue;
+        const writer = fallbackReceipt(part.providerFallback)?.writer;
+        if (writer && part.model === writer) return writer;
+      }
+    } catch { /* A bounded tail can begin mid-frame. */ }
   }
 }

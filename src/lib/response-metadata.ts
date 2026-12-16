@@ -1,3 +1,5 @@
+import {fallbackReceipt} from './fallback-receipt';
+
 /** Historical display only. Never use a receipt for authorization, billing or
  * current source facts. Unknown fields (including prompts/keys/grants) drop. */
 export type ResponseMetadata={version:1;capturedAt:string;answerSha256:string;assistantMessageId?:string;receipt?:Record<string,unknown>;failure?:{retryable:boolean;label?:string}};
@@ -22,6 +24,8 @@ export function sanitizeResponseReceipt(raw:unknown):Record<string,unknown>|unde
  if(!object(raw))return;
  const out:Record<string,unknown>={};
  const framework=raw.writingFramework;
+ const fallback=fallbackReceipt(raw.providerFallback);
+ if(fallback)out.providerFallback=fallback;
  if(object(framework)&&typeof framework.ref==='string'&&/^[A-Z]{2,8}-\d{3,6}$/.test(framework.ref)&&
     typeof framework.version==='number'&&Number.isSafeInteger(framework.version)&&framework.version>0){
   out.writingFramework={ref:framework.ref,version:framework.version};

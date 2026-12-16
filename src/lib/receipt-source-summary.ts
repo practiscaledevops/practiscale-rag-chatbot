@@ -1,3 +1,5 @@
+import {fallbackReceipt} from './fallback-receipt';
+
 /** Presentation of explicit receipt fields only, never an access/verification
  * decision or a count inferred from retrieved documents/chunks. */
 const row=(value:unknown):Record<string,unknown>|null=>value&&typeof value==='object'&&!Array.isArray(value)?value as Record<string,unknown>:null;
@@ -13,6 +15,9 @@ export function receiptSourceSummary(receipt:Record<string,unknown>,historical=f
  const parts:string[]=[],coverage=row(receipt.coverage),projection=row(receipt.sourceProjection);
  const basis=receipt.sourceBasis??coverage?.basis;
  const framework=row(receipt.writingFramework);
+ const recovery=fallbackReceipt(receipt.providerFallback);
+ if(recovery)parts.push('Credit fallback · '+(['writer','reviewer','helper'] as const)
+  .filter(role=>recovery[role]).map(role=>role+' '+recovery[role]).join(', '));
  if(typeof framework?.ref==='string'&&/^[A-Z]{2,8}-\d{3,6}$/.test(framework.ref)&&(count(framework.version)??0)>0){
   parts.push('writing framework '+framework.ref+' v'+String(framework.version));
  }
