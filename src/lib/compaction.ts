@@ -174,12 +174,18 @@ export function clipSummary(content: string, max: number): string {
   return content.slice(0, Math.max(0, max - suffix.length)) + suffix;
 }
 
-/**
- * Recent history for a background job (deep audit): the latest summary, if
- * any, plus the last few user/assistant turns, each clipped. Lets the Brain
- * resolve "audit them" against what was discussed (a clipped summary keeps
- * its call-review filter line — see clipSummary).
- */
+/** Preserve the completed job reference when clipping assistant history.
+ * The server rechecks access and ownership before using that reference. */
+export function clipWithResearchReference(content:string,maxChars:number,role:string):string{
+  // UI attachment identity must not be copied into a generated follow-up.
+  if(role==='assistant')content=content.replace(/(?:^|\n)[ \t]*\[Research result attachment: [a-f0-9-]{36}\][ \t]*(?=\n|$)/gi,'');
+  if(content.length<=maxChars)return content;
+  const marker=role==='assistant'?content.match(/(?:^|\n)[ \t]*(\[Completed research job: [a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}\])[ \t]*$/i)?.[1]:undefined;
+  if(!marker||marker.length+2>=maxChars)return content.slice(0,maxChars);
+  return content.slice(0,maxChars-marker.length-2).trimEnd()+'\n\n'+marker;
+}
+
+/** Send recent turns and the latest summary to the background worker. */
 export function recentHistory(
   messages: readonly TurnLike[],
   max = 12,
@@ -196,7 +202,7 @@ export function recentHistory(
   };
   if (summary) out.push({ role: "system", content: clipSummary(summary.content, clip), ...at(summary) });
   for (const m of turns.slice(-room)) {
-    out.push({ role: m.role as "user" | "assistant", content: m.content.slice(0, clip), ...at(m) });
+    out.push({ role: m.role as "user" | "assistant", content: clipWithResearchReference(m.content,clip,m.role), ...at(m) });
   }
   return out;
 }

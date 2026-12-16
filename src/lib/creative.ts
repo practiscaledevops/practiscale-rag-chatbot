@@ -20,7 +20,13 @@ export function isCreativeRequest(query: string): boolean {
 export interface DraftMemory { id: string; content: string; conversation_id?: string; created_at?: string; citations?: unknown }
 export function selectDraftMemory(rows: DraftMemory[], query: string): DraftMemory[] {
   const words = new Set((query.toLowerCase().match(/[a-z]{4,}/g) ?? []).filter(w => !["write", "draft", "create", "generate", "please", "content", "about", "with", "from", "that", "this"].includes(w)));
-  return rows.map((r, i) => ({ r, score: [...words].filter(w => r.content.toLowerCase().includes(w)).length * 10 - i / 100 }))
+  const terms = [...words];
+  return rows.map((r, i) => {
+    const content = r.content.toLowerCase();
+    let matches = 0;
+    for (const term of terms) if (content.includes(term)) matches++;
+    return { r, score: matches * 10 - i / 100 };
+  })
     .sort((a, b) => b.score - a.score).slice(0, 12).map(({ r }) => ({ id: r.id, content: r.content.slice(0, 2400), citations: r.citations }));
 }
 export function composePromptLayers(base: string | undefined, layers: { title: string; body: string }[], message: string) {

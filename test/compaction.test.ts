@@ -91,6 +91,14 @@ describe("estimateTokens", () => {
 });
 
 describe("recentHistory", () => {
+  it("keeps a long completed series linked for job follow-ups without copying attachment identity",()=>{
+    const id='e293fffa-232a-4531-b174-d5a5476779bb';
+    const marker='[Completed research job: '+id+']';
+    const turn=recentHistory([{role:'assistant',content:'draft '.repeat(11000)+'\n[Research result attachment: '+id+']\n'+marker}])[0];
+    expect(turn.content.length).toBeLessThanOrEqual(4000);
+    expect(turn.content.endsWith(marker)).toBe(true);
+    expect(turn.content).not.toMatch(/Research result attachment/);
+  });
   it("includes the summary first and the most recent turns", () => {
     const list = [u("q0"), a("a0"), s("yesterday's calls"), u("q1"), a("a1"), u("q2")];
     const h = recentHistory(list, 3);
