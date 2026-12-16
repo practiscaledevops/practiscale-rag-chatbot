@@ -5,7 +5,7 @@ export function visibleAnswerText(content: string): string {
 }
 
 export function answerWordCount(value: unknown, content?: string): number | undefined {
-  if(typeof value==='number'&&Number.isFinite(value)&&value>=0)return Math.floor(value);
+  if(typeof value==='number'&&Number.isFinite(value)&&value>=0&&(value!==0||content===undefined||!visibleAnswerText(content).trim()))return Math.floor(value);
   if(content===undefined)return undefined;
   const visible=visibleAnswerText(content).trim();
   return visible?visible.split(/\s+/u).length:0;

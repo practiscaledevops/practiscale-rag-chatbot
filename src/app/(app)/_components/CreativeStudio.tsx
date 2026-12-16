@@ -6,6 +6,7 @@ import { Button } from "@/components/Button";
 import { type CreativeSettings } from "@/lib/creative";
 import type { UserPrompt } from "./PromptLibrary";
 import {responseTimeMs,validatedHistoricalMetadata,type ResponseMetadata} from '@/lib/response-metadata';
+import {receiptSourceSummary} from '@/lib/receipt-source-summary';
 
 type Improvement = { improvedPrompt: string; changes: string[]; questions: string[] };
 const field = "w-full rounded-xl border border-border bg-background px-3 py-2 text-sm text-foreground";
@@ -104,6 +105,7 @@ function projectionExplanation(value:unknown):string|undefined{
 }
 export function GenerationReceipt({ receipt, answerText,capturedAt }: { receipt: Record<string, unknown>; answerText?: string;capturedAt?:string }) {
   const words=answerWordCount(receipt.words,answerText);
+  const sourceSummary=receiptSourceSummary(receipt,Boolean(capturedAt));
   const serverMs=responseTimeMs(receipt.timing);
   if (receipt.mode === "background workflow") return <div role="status" className="mt-3 rounded-xl border border-border p-3 text-sm text-muted-foreground">{receipt.evidenceMode==='saved_scoring'?'Preparing the authorized saved Scoring reports. The answer will use their existing analysis.':'Preparing authorized company records in the saved workflow. The answer will appear after the selected evidence is read and checked.'}</div>;
   const warnings = Array.isArray(receipt.warnings) ? receipt.warnings.filter((s): s is string => typeof s === "string") : [];
@@ -125,7 +127,9 @@ export function GenerationReceipt({ receipt, answerText,capturedAt }: { receipt:
   }) : [];
   const unavailableReports = Array.isArray(receipt.unavailableReports)
     ? receipt.unavailableReports.filter((value): value is string => typeof value === 'string' && value.trim().length > 0) : [];
-  return <details className="mt-3 rounded-xl border border-border p-3 text-xs text-muted-foreground">
+  return <div className="mt-3 min-w-0">
+    {sourceSummary&&<div role="note" aria-label="Answer source summary" className="mb-2 min-w-0 break-words text-xs text-muted-foreground">{sourceSummary}</div>}
+    <details className="rounded-xl border border-border p-3 text-xs text-muted-foreground">
     <summary className="cursor-pointer font-medium">Answer details · {words===undefined?'Word count unavailable':words+' words'} · {String(receipt.evidenceDocuments ?? 0)} source documents{sourceReports.length > 0 ? ` · ${sourceReports.length} ${capturedAt?'saved':'live'} Payroll ${sourceReports.length === 1 ? 'report' : 'reports'}` : ''}{typeof receipt.overlapPercent === 'number' ? ` · ${receipt.overlapPercent}% wording overlap` : ''}</summary>
     <div className="mt-2 space-y-1">
       {capturedAt&&<p>Historical answer snapshot · captured <time dateTime={capturedAt}>{capturedAt}</time>. Source checks below describe that saved answer, not a fresh lookup.</p>}
@@ -153,5 +157,6 @@ export function GenerationReceipt({ receipt, answerText,capturedAt }: { receipt:
       {warnings.map((warning, index) => <p key={index} className="text-warning">{warning}</p>)}
       {receipt.metadataOmitted===true&&<p>Some receipt details exceeded the saved display limit and were omitted.</p>}
     </div>
-  </details>;
+    </details>
+  </div>;
 }
