@@ -18,7 +18,7 @@ import { normalizeTableMarkdown } from "@/lib/table-markdown";
 export interface CitationLinks {
   disabled?: boolean;
   titleFor: (id: string) => string | undefined;
-  open: (id: string, ordinal?: number) => void;
+  open: (id: string, ordinal?: number,researchJobId?:string) => void;
 }
 
 export const CitationContext = createContext<CitationLinks | null>(null);

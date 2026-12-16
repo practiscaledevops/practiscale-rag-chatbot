@@ -2,6 +2,8 @@
 import {recoverSavedReply,recoveryTarget,savedReplyRecoveryReason,savedReplyAttemptKey,type RecoveryTarget} from '@/lib/saved-reply-recovery';
 import {sourceFailureRetry} from '@/lib/source-failure-retry';
 import {latestCallSelectionToken} from '@/lib/response-metadata';
+import {savedResearchAnswerId,hydrateResearchExports,INLINE_RESEARCH_ANSWER_CHARS,SAVED_ANSWER_PREVIEW_CHARS} from '@/lib/saved-research-answer';
+import {SavedResearchAnswer} from './SavedResearchAnswer';
 import { visibleAnswerText } from "@/lib/answer-display";
 import {canRefreshHourlyAppointments} from '@/lib/report-actions';
 import { readResearchRuns, researchRunsForStorage, visibleResearchRuns, researchStorageKey, researchOriginMatches, upsertResearchResult, type ResearchRun } from '@/lib/research-runs';
@@ -1045,6 +1047,8 @@ export function ChatView({
   // A deep audit that couldn't start while an answer was streaming.
   const [auditError, setAuditError] = useState<string | null>(null);
   const [readyResearch,setReadyResearch]=useState<Record<string,string>>({});
+  const [researchAnswerSeeds,setResearchAnswerSeeds]=useState<Record<string,{scope:string;answer:string}>>({});
+  useEffect(()=>setResearchAnswerSeeds({}),[researchScope]);
   const queueResearchResult=useCallback((_request:string,answer:string,jobId:string)=>{
     setReadyResearch(previous=>previous[jobId]===answer?previous:{...previous,[jobId]:answer});
   },[]);
@@ -1838,13 +1842,14 @@ export function ChatView({
       // The server renders saved citation chips before React can handle clicks.
       disabled: !hydrated,
       titleFor: id => ghlOpportunityId(id) ? "GoHighLevel opportunity" : isSavedId(id) ? "Saved source" : undefined,
-      open(id, ordinal) {
+      open(id, ordinal,researchJobId) {
         if (!hydrated || !isSavedId(id)) return;
         citationLoad.current?.abort();
         const controller = new AbortController();
         citationLoad.current = controller;
         setSelectedCitation({ ordinal });
         const params = new URLSearchParams({ conversationId: activeConversationId, id });
+        if(researchJobId)params.set('researchJobId',researchJobId);
         void fetch(`/api/chat/citations?${params}`, { signal: controller.signal }).then(async response => {
           if (controller.signal.aborted) return;
           if (!response.ok) {
@@ -1892,19 +1897,23 @@ export function ChatView({
   // Export the conversation in a chosen format. The heavy libraries (docx/jspdf/
   // xlsx) load on demand inside the exporters, so they never bloat the bundle.
   const [exporting, setExporting] = useState<ExportFormat | null>(null);
+  const [exportError,setExportError]=useState<string|null>(null);
   const exportAs = useCallback(
     async (fmt: ExportFormat) => {
       if (messages.length === 0 || exporting) return;
       const turns = messages.filter((m) => !isSummaryMessage(m)).map(m => ({ ...m, content: displayedContent(m) })) as unknown as ExportMessage[];
       setExporting(fmt);
+      setExportError(null);
       try {
-        if (fmt === "md") exportMarkdown(title, turns);
-        else if (fmt === "csv") exportCsv(title, turns);
-        else if (fmt === "xlsx") await exportXlsx(title, turns);
-        else if (fmt === "docx") await exportDocx(title, turns);
-        else if (fmt === "pdf") await exportPdf(title, turns);
+        const fullTurns=await hydrateResearchExports(turns,AbortSignal.timeout(60_000));
+        if (fmt === "md") exportMarkdown(title, fullTurns);
+        else if (fmt === "csv") exportCsv(title, fullTurns);
+        else if (fmt === "xlsx") await exportXlsx(title, fullTurns);
+        else if (fmt === "docx") await exportDocx(title, fullTurns);
+        else if (fmt === "pdf") await exportPdf(title, fullTurns);
       } catch (e) {
         console.error("[export] failed:", e);
+        setExportError('The full export could not be prepared. Try downloading the saved answer individually.');
       } finally {
         setExporting(null);
       }
@@ -2150,11 +2159,19 @@ export function ChatView({
     let next=messagesRef.current;
     for(const [jobId,answer] of Object.entries(readyResearch)){
       const run=audits.find(row=>row.id===jobId&&row.userId===userId&&row.conversationId===chatId);
-      if(run)next=upsertResearchResult(next,run,answer,userId,chatId,()=>({id:crypto.randomUUID(),role:'assistant' as const,content:''}));
+      if(run&&!run.hidden){
+        if(answer.length>INLINE_RESEARCH_ANSWER_CHARS&&answer.length<=SAVED_ANSWER_PREVIEW_CHARS)setResearchAnswerSeeds(previous=>{
+          if(previous[jobId]?.scope===researchScope&&previous[jobId].answer===answer)return previous;
+          const entries=Object.entries(previous).filter(([id,value])=>id!==jobId&&value.scope===researchScope);entries.push([jobId,{scope:researchScope,answer}]);
+          while(entries.length>2||entries.reduce((size,[,value])=>size+value.answer.length,0)>SAVED_ANSWER_PREVIEW_CHARS)entries.shift();
+          return Object.fromEntries(entries);
+        });
+        next=upsertResearchResult(next,run,answer,userId,chatId,()=>({id:crypto.randomUUID(),role:'assistant' as const,content:''}));
+      }
     }
     if(next!==messagesRef.current){messagesRef.current=next;setData(undefined);setMessages(next);void persistMessages(next);}
     setReadyResearch({});
-  },[readyResearch,busy,compacting,setMessages,setData,persistMessages,audits,userId,chatId]);
+  },[readyResearch,busy,compacting,setMessages,setData,persistMessages,audits,userId,chatId,researchScope]);
 
   const recoveryViewRef=useRef({chatId,conversationId:activeConversationId,blocked:false});
   recoveryViewRef.current={chatId,conversationId:activeConversationId??conversationIdRef.current,blocked:busy||compacting||!!promptEdit||!!editingId||!!pendingSend||queue.length>0};
@@ -2380,6 +2397,7 @@ export function ChatView({
                     }
 
                     const shownContent = visibleAnswerText(displayedContent(m));
+                    const savedAnswerId=savedResearchAnswerId(m.content);
                     const { text, options: choices } = parseOptions(shownContent);
                     if (streamingThis && waitingForText) return null;
                     const previous = messages[idx - 1];
@@ -2408,11 +2426,11 @@ export function ChatView({
                                 responseFont === "sans" ? "font-sans" : "font-serif"
                               )}
                             >
-                              <StreamingMarkdown
+                              {savedAnswerId?<CitationContext.Provider value={savedCitationLinks?{...savedCitationLinks,open:(id,ordinal)=>savedCitationLinks.open(id,ordinal,savedAnswerId)}:null}><SavedResearchAnswer jobId={savedAnswerId} seed={researchAnswerSeeds[savedAnswerId]?.scope===researchScope?researchAnswerSeeds[savedAnswerId].answer:undefined} status={researchStatuses[savedAnswerId]} autoLoad={idx===lastIndex}/></CitationContext.Provider>:<StreamingMarkdown
                                 content={text}
                                 animate={streamingThis}
                                 citationLinks={idx === lastIndex ? citationLinks : savedCitationLinks}
-                              />
+                              />}
                               {idx === lastIndex && !busy && choices.length > 0 && (
                                 <div className="font-sans text-sm leading-6">
                                   <OptionsPicker options={choices} onPick={pickOption} disabled={busy} />
@@ -2491,7 +2509,7 @@ export function ChatView({
                                 {idx === lastIndex && (
                                   <RegenerateMenu options={options} onRegenerate={regenerate} onRegenerateWith={regenerateWith} />
                                 )}
-                                {canSpeak && (
+                                {canSpeak && !savedAnswerId && (
                                   <IconButton
                                     aria-label={speakingId === m.id ? "Stop reading aloud" : "Read aloud"}
                                     title={speakingId === m.id ? "Stop reading aloud" : "Read aloud"}
@@ -2506,14 +2524,14 @@ export function ChatView({
                                     {speakingId === m.id ? <VolumeX size={14} /> : <Volume2 size={14} />}
                                   </IconButton>
                                 )}
-                                <IconButton
+                                {!savedAnswerId&&<IconButton
                                   aria-label={copiedId === m.id ? "Copied" : "Copy message"}
                                   title="Copy"
                                   size="sm"
                                   onClick={() => copy(m.id, liveReport?.content && m.id === liveMessageId ? shownContent : visibleAnswerText(fullContent(m)), true)}
                                 >
                                   {copiedId === m.id ? <Check size={14} className="text-success" /> : <Copy size={14} />}
-                                </IconButton>
+                                </IconButton>}
                                 <IconButton
                                   aria-label="Good response"
                                   title="Good response"
@@ -2538,13 +2556,13 @@ export function ChatView({
                                   triggerClassName="h-7 w-7"
                                   items={[
                                     {
-                                      label: approved ? "Submitted for approval" : "Submit for approval",
+                                      label: savedAnswerId?'Copy a section to submit for approval':approved ? "Submitted for approval" : "Submit for approval",
                                       icon: approved ? Check : ClipboardCheck,
                                       onSelect: () => openApproval(m, idx),
-                                      disabled: approved,
+                                      disabled: approved||!!savedAnswerId,
                                       active: approved,
                                     },
-                                    ...(canSaveLearning
+                                    ...(canSaveLearning&&!savedAnswerId
                                       ? [
                                           {
                                             label: "Save as learning",
@@ -2560,7 +2578,7 @@ export function ChatView({
                                         ]
                                       : []),
                                     { label: "Branch from here", icon: GitBranch, onSelect: () => branch(idx), disabled: branching },
-                                    ...(idx === lastIndex && !busy
+                                    ...(idx === lastIndex && !busy&&!savedAnswerId
                                       ? [{ label: "Compare with another model", icon: Columns2, onSelect: () => setCompareOpen(true) }]
                                       : []),
                                   ]}
@@ -2610,6 +2628,7 @@ export function ChatView({
                   </div>
                 )}
                 {checkingSavedReply&&!promptEdit&&<p role="status" aria-live="polite" className="mt-4 flex items-center gap-2 text-xs text-muted-foreground"><Loader2 size={14} className="animate-spin" aria-hidden/>Checking this conversation for a saved reply…</p>}
+                {exportError&&<p role="alert" className="mt-3 text-sm text-warning">{exportError}</p>}
                 {reportFailure && !checkingSavedReply && !promptEdit && (
                   <div role="alert" className="mt-5 rounded-xl border border-warning/30 bg-warning/10 px-3.5 py-2.5 text-sm">
                     <p>{retryNotice?.message}</p>

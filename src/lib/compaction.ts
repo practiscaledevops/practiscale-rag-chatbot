@@ -178,7 +178,7 @@ export function clipSummary(content: string, max: number): string {
  * The server rechecks access and ownership before using that reference. */
 export function clipWithResearchReference(content:string,maxChars:number,role:string):string{
   // UI attachment identity must not be copied into a generated follow-up.
-  if(role==='assistant')content=content.replace(/(?:^|\n)[ \t]*\[Research result attachment: [a-f0-9-]{36}\][ \t]*(?=\n|$)/gi,'');
+  if(role==='assistant')content=content.replace(/(?:^|\n)[ \t]*\[(?:Research result attachment|Saved research answer): [a-f0-9-]{36}\][ \t]*(?=\n|$)/gi,'');
   if(content.length<=maxChars)return content;
   const marker=role==='assistant'?content.match(/(?:^|\n)[ \t]*(\[Completed research job: [a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}\])[ \t]*$/i)?.[1]:undefined;
   if(!marker||marker.length+2>=maxChars)return content.slice(0,maxChars);

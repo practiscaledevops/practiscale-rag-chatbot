@@ -3,6 +3,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 const m = vi.hoisted(() => ({
   profile: vi.fn(), owned: vi.fn(), messages: vi.fn(), brain: vi.fn(), from: vi.fn(), filter: vi.fn(),
   allowed: vi.fn(), capabilities: vi.fn(), getSession: vi.fn(),
+  job:vi.fn(),
 }));
 vi.mock("@/lib/admin", () => ({ getSessionProfile: m.profile }));
 vi.mock("@/lib/demo/mode", () => ({ isDemo: () => false }));
@@ -11,15 +12,19 @@ vi.mock("@/lib/access", () => ({
   effectiveCapabilities: m.capabilities,
   allowedSourceTypes: m.allowed,
 }));
-vi.mock("@/lib/brain", () => ({ brainGetCitation: m.brain }));
+vi.mock("@/lib/brain", async original => ({...await original<typeof import('@/lib/brain')>(), brainGetCitation: m.brain,brainJobProgress:m.job }));
 vi.mock("@/lib/ratelimit", () => ({ rateLimit: () => null }));
 vi.mock("@/lib/supabase-server", () => ({ createSupabaseServerClient: async () => ({ from: m.from, auth: { getSession: m.getSession } }) }));
 
 import { GET } from "@/app/api/chat/citations/route";
+import {BrainRequestError} from '@/lib/brain';
+import {researchResultMessage} from '@/lib/saved-research-answer';
 
 const conversationId = "3287460b-0ac8-4d28-8285-1c00b6d0ff68";
 const chunkId = "61d21651-3fc1-49cc-91df-c07041c0a101";
 const source = { id: chunkId, name: "Earlier source", snippet: "A source excerpt." };
+const jobId='11111111-1111-4111-8111-111111111111';
+const jobRead=()=>GET(new Request(`http://local.test/api/chat/citations?conversationId=${conversationId}&id=${chunkId}&researchJobId=${jobId}`));
 const read = () => GET(new Request(`http://local.test/api/chat/citations?conversationId=${conversationId}&id=${chunkId}`));
 
 beforeEach(() => {
@@ -31,6 +36,7 @@ beforeEach(() => {
   m.owned.mockResolvedValue({ data: { id: conversationId } });
   m.messages.mockResolvedValue({ data: [{ content: `An earlier answer [${chunkId}].` }] });
   m.brain.mockImplementation(async () => Response.json(source));
+  m.job.mockResolvedValue({job:{id:jobId,status:'completed',result:{deliverable:'Saved result supported by ['+chunkId+'].'}}});
   m.from.mockImplementation(() => {
     const query = {
       select: () => query,
@@ -42,6 +48,24 @@ beforeEach(() => {
     };
     return query;
   });
+});
+
+it('proves a reference-backed citation against the current authorized job before source lookup',async()=>{
+ m.capabilities.mockReturnValue(['chat.knowledge','jobs.deep_audit','data.transcript']);m.allowed.mockReturnValue(['document','call_score','transcript']);
+ m.messages.mockResolvedValue({data:[{content:researchResultMessage('Answer '.repeat(8000),jobId)}]});
+ const response=await jobRead();expect(response.status).toBe(200);expect(await response.json()).toEqual(source);
+ expect(m.job).toHaveBeenCalledWith(jobId,'current-user-session',{signal:expect.any(AbortSignal)});
+ expect(m.brain).toHaveBeenCalledWith(chunkId,expect.any(AbortSignal),['document','call_score','transcript'],undefined,'current-user-session');
+});
+it('never treats a stored pointer as a citation/source grant across threads, missing evidence, or revoked job access',async()=>{
+ m.capabilities.mockReturnValue(['chat.knowledge','jobs.deep_audit','data.transcript']);
+ const pointer=researchResultMessage('Answer '.repeat(8000),jobId);m.messages.mockResolvedValue({data:[{content:pointer}]});
+ m.owned.mockResolvedValueOnce({data:null});expect((await jobRead()).status).toBe(404);expect(m.job).not.toHaveBeenCalled();
+ m.messages.mockResolvedValueOnce({data:[{content:'[Saved research answer: '+jobId+']'}]});expect((await jobRead()).status).toBe(404);expect(m.job).not.toHaveBeenCalled();
+ m.job.mockResolvedValueOnce({job:{id:jobId,status:'completed',result:{deliverable:'No matching source citation.'}}});expect((await jobRead()).status).toBe(404);
+ m.job.mockRejectedValueOnce(new BrainRequestError(403,'Access revoked'));expect((await jobRead()).status).toBe(404);
+ m.getSession.mockResolvedValueOnce({data:{session:null}});expect((await jobRead()).status).toBe(404);
+ m.capabilities.mockReturnValue(['chat.knowledge','data.transcript']);expect((await jobRead()).status).toBe(404);expect(m.brain).not.toHaveBeenCalled();
 });
 afterEach(() => { vi.unstubAllEnvs(); });
 

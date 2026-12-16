@@ -1,4 +1,5 @@
 import {visibleAnswerText} from './answer-display';
+import {researchResultMessage} from './saved-research-answer';
 
 export interface ResearchRun {
   id: string;
@@ -39,7 +40,7 @@ export function upsertResearchResult<T extends {id:string;role:string;content:st
   }
   const visible=visibleAnswerText(answer).trimEnd();
   if(target<0&&messages.some(m=>m.role==='assistant'&&m.content.includes(marker)&&visibleAnswerText(m.content)===visible))return messages;
-  const content=visible+'\n\n'+attachment+'\n'+marker;
+  const content=researchResultMessage(answer,run.id);
   if(target>=0){if(messages[target].content===content)return messages;return messages.map((m,i)=>i===target?{...m,content}:m);}
   return [...messages,{...create(),role:'assistant',content}];
 }
