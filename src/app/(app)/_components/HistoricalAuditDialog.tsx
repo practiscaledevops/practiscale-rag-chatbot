@@ -1,10 +1,12 @@
 "use client";
 import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { researchRequestWithRecovery } from '@/lib/research-recovery';
 import { parseOptions } from '@/lib/chat-format';
 import { AlertTriangle, Loader2 } from 'lucide-react';
 
-export function HistoricalAuditDialog({ query, timeZone, onClose, onStarted, requestId: savedRequestId, conversationId, originTurnId, onClarification, history }: {
+export function HistoricalAuditDialog({ query, timeZone, onClose, onStarted, requestId: savedRequestId, conversationId, originTurnId, onClarification, history, compactTarget }: {
+  compactTarget?: HTMLDivElement | null;
   history?: {role: 'user'|'assistant'|'system';content:string;createdAt?:string}[];
   requestId?: string;
   conversationId?: string;
@@ -61,7 +63,16 @@ export function HistoricalAuditDialog({ query, timeZone, onClose, onStarted, req
   }, [effectiveQuery, timeZone, retry]);
 
   const clarification = parseOptions(error);
+  const compact = compactTarget && createPortal(
+    error ? <div role="alert" className="mt-4 rounded-xl border border-border px-4 py-3 text-sm">
+      <p>{clarification.text || error}</p>
+      {selectionNeeded || clarification.options.length ? <p className="mt-1">Choose an option in Agents working or reply below.</p> :
+        <button type="button" onClick={()=>setRetry(value=>value+1)} className="mt-2 rounded-lg border border-border px-3 py-1.5">Retry analysis</button>}
+    </div> : <p role="status" className="mt-4 flex items-center gap-2 py-3 text-sm text-muted-foreground">
+      <Loader2 size={14} className="animate-spin text-accent"/>{recovery || 'Checking the selected calls…'}
+    </p>, compactTarget);
   return <section role="region" aria-label="Preparing call analysis" className="mt-4 w-full rounded-2xl border border-border bg-background p-5">
+      {compact}
       <div className="flex items-start gap-3">
         <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-accent/10 text-accent">{error ? <AlertTriangle size={20} /> : <Loader2 size={20} className="animate-spin" />}</span>
         <div><h2  className="text-lg font-semibold">Preparing your call analysis</h2><p className="mt-1 text-sm text-muted-foreground">Your request and deliverables are preserved.</p></div>
@@ -70,7 +81,7 @@ export function HistoricalAuditDialog({ query, timeZone, onClose, onStarted, req
         <p className="flex items-center gap-2 text-sm">{error?<AlertTriangle size={16}/>:<Loader2 size={16} className="animate-spin" />}{error?'Call selection has not been confirmed.':'Checking access and starting your analysis…'}</p>
         {recovery&&<p className="mt-3 text-sm text-muted-foreground">{recovery}</p>}
       </div>
-      <p className="mt-4 text-sm text-muted-foreground">I’m checking the selected calls, then I’ll prepare and verify your result. You can keep chatting while this runs.</p>
+      {!error && <p className="mt-4 text-sm text-muted-foreground">I’m checking the selected calls, then I’ll prepare and verify your result. You can keep chatting while this runs.</p>}
       {error && <p role="alert" className="mt-3 rounded-xl bg-danger/5 p-3 text-sm text-danger">{error}</p>}
       {selectionNeeded && <button type="button" className="mt-3 w-full rounded-lg border border-border px-3 py-2 text-sm" onClick={() => {
         requestId.current = crypto.randomUUID();

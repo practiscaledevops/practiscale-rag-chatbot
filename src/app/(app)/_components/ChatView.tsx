@@ -2199,6 +2199,7 @@ export function ChatView({
                                 setAudits(previous=>previous.filter(row=>row.id!==run.id));
                                 const next:Message[]=[...messagesRef.current,{id:crypto.randomUUID(),role:'assistant',content:question}];messagesRef.current=next;setMessages(next);void persistMessages(next);setData(undefined);setPendingSend({text:answer,attachments:[]});
                               }}
+                              compactTarget={activeResearch?.id===run.id?compactTarget:null}
                               onStarted={job=>setAudits(previous=>previous.map(row=>row.id===run.id?{...row,id:job.id,title:job.title,preparing:false}:row))}/>
                             :<JobProgress compactTarget={compactTarget} compactEligible={activeResearch?.id===run.id} onStatus={recordResearchStatus} jobId={run.id} title={run.title} onCompleted={queueResearchResult} onUseResult={queueResearchResult} onDismiss={()=>setAudits(previous=>previous.filter(row=>row.id!==run.id))}/>}
           </div>)}
@@ -2651,7 +2652,6 @@ export function ChatView({
                   </div>
                 )}
 
-                {activeResearch?.preparing&&<p role="status" className="mt-4 flex items-center gap-2 py-3 text-sm text-muted-foreground"><Loader2 size={14} className="animate-spin text-accent"/>Checking the selected calls…</p>}
                 <div ref={setCompactTarget} />
                 <div ref={bottomRef} />
               </div>
