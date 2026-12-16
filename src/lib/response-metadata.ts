@@ -4,6 +4,20 @@ export type ResponseMetadata={version:1;capturedAt:string;answerSha256:string;as
 const MAX_BYTES=12000; // Leaves space for Postgres JSONB text serialization.
 const object=(x:unknown):x is Record<string,unknown>=>Boolean(x&&typeof x==='object'&&!Array.isArray(x));
 const text=(x:unknown,max=500):string|undefined=>typeof x==='string'&&x.length<=max?x:undefined;
+// The chat API starts its totalMs clock after access checks have finished.
+function answerTiming(input:unknown){
+ if(!object(input))return;
+ const out:Record<string,number>={};
+ for(const key of ['accessMs','totalMs','generationMs','qualityMs','evidenceChars']){
+  const value=input[key];
+  if(typeof value==='number'&&Number.isSafeInteger(value)&&value>=0&&value<=1_000_000)out[key]=value;
+ }
+ if(out.accessMs!==undefined&&out.totalMs!==undefined)return out;
+}
+export function responseTimeMs(input:unknown){
+ const timing=answerTiming(input);
+ return timing?timing.accessMs+timing.totalMs:null;
+}
 export function sanitizeResponseReceipt(raw:unknown):Record<string,unknown>|undefined{
  if(!object(raw))return;
  const out:Record<string,unknown>={};
@@ -33,6 +47,9 @@ export function sanitizeResponseReceipt(raw:unknown):Record<string,unknown>|unde
   });
   if(raw.sourceReports.length>16)out.metadataOmitted=true;
  }
+ // Preserve signed follow-up context first when a receipt is near the size limit.
+ const timing=answerTiming(raw.timing);
+ if(timing&&new TextEncoder().encode(JSON.stringify({...out,timing})).length<=MAX_BYTES-500)out.timing=timing;
  if(!Object.keys(out).length||new TextEncoder().encode(JSON.stringify(out)).length>MAX_BYTES-500)return;
  return out;
 }

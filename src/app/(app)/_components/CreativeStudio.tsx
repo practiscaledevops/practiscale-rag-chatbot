@@ -5,7 +5,7 @@ import { Modal } from "@/components/Modal";
 import { Button } from "@/components/Button";
 import { type CreativeSettings } from "@/lib/creative";
 import type { UserPrompt } from "./PromptLibrary";
-import {validatedHistoricalMetadata,type ResponseMetadata} from '@/lib/response-metadata';
+import {responseTimeMs,validatedHistoricalMetadata,type ResponseMetadata} from '@/lib/response-metadata';
 
 type Improvement = { improvedPrompt: string; changes: string[]; questions: string[] };
 const field = "w-full rounded-xl border border-border bg-background px-3 py-2 text-sm text-foreground";
@@ -104,6 +104,7 @@ function projectionExplanation(value:unknown):string|undefined{
 }
 export function GenerationReceipt({ receipt, answerText,capturedAt }: { receipt: Record<string, unknown>; answerText?: string;capturedAt?:string }) {
   const words=answerWordCount(receipt.words,answerText);
+  const serverMs=responseTimeMs(receipt.timing);
   if (receipt.mode === "background workflow") return <div role="status" className="mt-3 rounded-xl border border-border p-3 text-sm text-muted-foreground">{receipt.evidenceMode==='saved_scoring'?'Preparing the authorized saved Scoring reports. The answer will use their existing analysis.':'Preparing authorized company records in the saved workflow. The answer will appear after the selected evidence is read and checked.'}</div>;
   const warnings = Array.isArray(receipt.warnings) ? receipt.warnings.filter((s): s is string => typeof s === "string") : [];
   const projection=projectionExplanation(receipt.sourceProjection);
@@ -128,6 +129,7 @@ export function GenerationReceipt({ receipt, answerText,capturedAt }: { receipt:
     <summary className="cursor-pointer font-medium">Answer details · {words===undefined?'Word count unavailable':words+' words'} · {String(receipt.evidenceDocuments ?? 0)} source documents{sourceReports.length > 0 ? ` · ${sourceReports.length} ${capturedAt?'saved':'live'} Payroll ${sourceReports.length === 1 ? 'report' : 'reports'}` : ''}{typeof receipt.overlapPercent === 'number' ? ` · ${receipt.overlapPercent}% wording overlap` : ''}</summary>
     <div className="mt-2 space-y-1">
       {capturedAt&&<p>Historical answer snapshot · captured <time dateTime={capturedAt}>{capturedAt}</time>. Source checks below describe that saved answer, not a fresh lookup.</p>}
+      {serverMs!==null&&<p>Server processing time · {(serverMs/1000).toFixed(1)} s</p>}
       {receipt.sourceBasis==='saved_scoring_reports'&&<p>Source basis: existing saved Scoring reports{typeof receipt.savedScoringReportsRead==='number'?` · ${receipt.savedScoringReportsRead} read`:''}.</p>}
       {receipt.callSelectionMode==='same_membership_current_facts'&&<p>{capturedAt?'Used the same selected calls; report data was rechecked when this answer was prepared.':'Same selected calls · report data rechecked for this answer.'}</p>}
       {receipt.callSelectionMode==='fresh_latest'&&<p>{capturedAt?'Used a fresh selection of the latest matching calls when this answer was prepared.':'Fresh selection · latest matching calls for this answer.'}</p>}

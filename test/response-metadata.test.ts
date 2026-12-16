@@ -4,6 +4,19 @@ import {renderToStaticMarkup} from 'react-dom/server';
 import {sanitizeResponseReceipt,parseResponseMetadata,validatedHistoricalMetadata,latestCallSelectionToken} from '@/lib/response-metadata';
 import {metadataFromEvents,metadataForAnswer,readMessagesWithMetadata} from '@/lib/response-metadata-server';
 import {GenerationReceipt} from '@/app/(app)/_components/CreativeStudio';
+it('shows measured server time after reload without persisting raw traces or estimating missing times',()=>{
+ const timing={accessMs:145,totalMs:13955,generationMs:7512,qualityMs:3194,evidenceChars:19455};
+ const saved=metadataFromEvents([{...receipt,timing:{...timing,sourceStages:{private:true},token:'drop'}}],'answer')!;
+ const value=parseResponseMetadata(saved)!.receipt!;
+ expect(value.timing).toEqual(timing);
+ expect(value.callSelectionToken).toBe(receipt.callSelectionToken);
+ const render=(receipt:Record<string,unknown>)=>renderToStaticMarkup(createElement(GenerationReceipt,{receipt,answerText:'answer'}));
+ expect(render(value)).toContain('Server processing time · 14.1 s');
+ for(const invalid of [{totalMs:300},{accessMs:NaN,totalMs:1},{accessMs:0,totalMs:-10},{accessMs:123,totalMs:'3'},undefined]){
+  expect(render({...value,timing:invalid})).not.toContain('Server processing time');
+  expect(sanitizeResponseReceipt({timing:invalid})).toBeUndefined();
+ }
+});
 const receipt={type:'generation_receipt',model:'writer',mode:'analysis',words:12,sourceBasis:'saved_scoring_reports',savedScoringReportsRead:2,sourceProjection:{profile:'focused',limitation:'Only complete selected sections supplied; omitted sections are not evidence.',selectedCalls:2,omittedSections:4},sourceReports:[{report:'performance',from:'2026-11-01',through:'2026-11-30',fetchedAt:'2026-12-16T01:00:00Z',dateBasis:'Reviewed outcomes'}],unavailableReports:['payroll'],warnings:['A complete source report was unavailable.'],callSelectionToken:'signed.opaque',apiKey:'secret',permissions:['admin'],prompt:'private'};
 it('captures bounded historical provenance but drops credentials/grants/prompts and nested arbitrary fields',()=>{
  const saved=metadataFromEvents([receipt,{type:'report_error',retryable:true,label:'Payroll unavailable'}],'answer')!;
