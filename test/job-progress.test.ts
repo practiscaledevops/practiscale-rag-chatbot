@@ -5,6 +5,8 @@ it('separates completed script counts from source coverage between worker window
   for(const status of ['running','queued']){
     expect(scriptProgress([{status,label:'3 of 10 scripts verified'}])).toEqual({label:'3 of 10 scripts verified',percent:30});
     expect(scriptProgress([{status,label:'Read 30 of 30 reports'}])).toBeUndefined();
+    const label='1 of 5 scripts verified · 2 sections saved in ongoing scripts';
+    expect(scriptProgress([{status:'running',label:'Reading'},{status,label}])).toEqual({label,percent:20});
   }
 });
 

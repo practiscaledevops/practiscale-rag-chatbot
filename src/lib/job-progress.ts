@@ -4,7 +4,8 @@ export interface JobCoverage {analyzedCalls?:number;snapshotCalls?:number;basis?
 /** Script composition can remain queued between worker windows. Reading all
  * source reports alone is not the same as finishing the requested scripts. */
 export function scriptProgress(tasks: readonly {label:string;status:string}[]) {
-  const match=tasks.find(t=>t.status==='running'||t.status==='queued'&&/scripts verified$/.test(t.label))?.label.match(/^(\d+) of (\d+) scripts verified$/);
+  const pattern=/^(\d+) of (\d+) scripts verified(?: · \d+ sections? saved in ongoing scripts)?$/;
+  const match=tasks.find(t=>(t.status==='running'||t.status==='queued')&&pattern.test(t.label))?.label.match(pattern);
   if(!match || Number(match[2])<1 || Number(match[1])>Number(match[2]))return;
   return {label:match[0],percent:Math.round(Number(match[1])/Number(match[2])*100)};
 }

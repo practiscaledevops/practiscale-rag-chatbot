@@ -52,7 +52,8 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
      const download=await brainAuditDownload(id,token);if(!download.ok)return Response.json({error:'Download unavailable or access denied'},{status:download.status});
      return new Response(download.body,{headers:{'Content-Type':'application/x-ndjson','Content-Disposition':'attachment; filename="historical-sales-analysis.ndjson"','Cache-Control':'no-store'}});
     }
-    return jsonStreamResponse(await brainJobProgress(id,token,{view:new URL(req.url).searchParams.get('view')==='report'?'report':undefined,signal:req.signal}));
+    const params=new URL(req.url).searchParams;
+    return jsonStreamResponse(await brainJobProgress(id,token,{view:params.get('view')==='report'?'report':undefined,scriptsSeen:params.get('scriptsSeen'),signal:req.signal}));
   } catch (e) {
     if (e instanceof BrainRequestError) {
       return Response.json({ error: e.message }, { status: e.status >= 500 ? 502 : e.status });

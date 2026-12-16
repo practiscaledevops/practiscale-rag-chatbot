@@ -343,8 +343,9 @@ export async function brainStartAudit(
 }
 
 /** Poll a job's progress (scoped key, server-side). */
-export async function brainJobProgress(id: string,token?:string,options:{view?:'report';signal?:AbortSignal}={}): Promise<JobProgress> {
-  const res = await fetch(`${BRAIN_URL}/api/v1/jobs/${encodeURIComponent(id)}${options.view==='report'?'?view=report':''}`, {
+export async function brainJobProgress(id: string,token?:string,options:{view?:'report';signal?:AbortSignal;scriptsSeen?:string|null}={}): Promise<JobProgress> {
+  const query=options.view==='report'?'?view=report':options.scriptsSeen && /^\d{1,8}$/.test(options.scriptsSeen)?'?scriptsSeen='+options.scriptsSeen:'';
+  const res = await fetch(`${BRAIN_URL}/api/v1/jobs/${encodeURIComponent(id)}${query}`, {
     headers: {...authHeaders(),...(token?{'x-chatbot-user-token':token}:{})},
     signal: options.signal ? AbortSignal.any([options.signal,AbortSignal.timeout(30_000)]) : AbortSignal.timeout(30_000),
     cache: 'no-store',

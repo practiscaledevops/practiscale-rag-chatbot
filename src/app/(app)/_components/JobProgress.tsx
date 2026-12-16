@@ -7,12 +7,14 @@
 import { createPortal } from 'react-dom';
 import {HistoricalReport} from './HistoricalReport';
 import {Markdown} from './Markdown';
+import {liveVerifiedScripts, type VerifiedScript} from '@/lib/answer-status';
 import { useEffect, useRef, useState } from "react";
 import { Loader2, CheckCircle2, AlertTriangle, CircleDashed, Bot, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { jobCompletionPercent, savedJobStatusLabel, savedReportsRead, scriptProgress, visibleJobTasks } from '@/lib/job-progress';
 
 interface Progress {
+  verifiedScripts?:unknown[];
   job: {
     id: string;
     title: string;
@@ -40,6 +42,8 @@ const DONE = new Set(["completed", "partial", "failed", "canceled"]);
 
 export function JobProgress({ jobId, title, onDismiss,onUseResult,onRetry,onCompleted,compactTarget,compactEligible=true,onStatus }: { jobId: string; title: string; compactTarget?:HTMLElement|null;compactEligible?:boolean;onStatus?:(id:string,status:string)=>void; onDismiss?: () => void;onUseResult?:(request:string,answer:string,jobId:string)=>void;onCompleted?:(request:string,answer:string,jobId:string)=>void;onRetry?:(request:string)=>void }) {
   const [p, setP] = useState<Progress | null>(null);
+  const [checked,setChecked]=useState<{jobId:string;items:VerifiedScript[]}|null>(null);
+  const showInChat=!!compactTarget&&compactEligible;
   const [error, setError] = useState<string | null>(null);
   const [checking,setChecking]=useState(false);
   const [refresh,setRefresh]=useState(0);
@@ -55,23 +59,32 @@ export function JobProgress({ jobId, title, onDismiss,onUseResult,onRetry,onComp
   useEffect(() => {
     let active=true;
     const cancel=new AbortController();
+    let seen=0;
+    setChecked(null);
     let timer: ReturnType<typeof setTimeout> | undefined;
     async function poll() {
       if(!active)return;
       setChecking(true);
       try {
-        const res = await fetch(`/api/jobs/${encodeURIComponent(jobId)}`, { signal: AbortSignal.any([cancel.signal,AbortSignal.timeout(15_000)]), cache: 'no-store' });
+        const suffix=showInChat?'?scriptsSeen='+seen:'';
+        const res = await fetch(`/api/jobs/${encodeURIComponent(jobId)}${suffix}`, { signal: AbortSignal.any([cancel.signal,AbortSignal.timeout(15_000)]), cache: 'no-store' });
         const json = (await res.json().catch(() => ({}))) as Progress & { error?: string };
         if (!res.ok) {
           if(!active)return;
           setError(json.error ?? "Progress unavailable.");
           if(![401,403,404].includes(res.status))timer=setTimeout(poll,5000);
+          else setChecked(null);
           return;
         }
         if(!active)return;
         if(!json.job||json.job.id!==jobId||typeof json.job.status!=='string'||!Array.isArray(json.tasks))throw Error('Invalid saved progress');
         setError(null);setP(json);setCheckedAt(new Date().toISOString());
-        if (DONE.has(json.job.status)) return; // finished — stop polling
+        if (DONE.has(json.job.status)){setChecked(null);return;}
+        if(showInChat&&Array.isArray(json.verifiedScripts)){
+          const items=liveVerifiedScripts(json.verifiedScripts);
+          seen=items.length;
+          setChecked({jobId,items});
+        }
       } catch {
         if (active) setError('Connection interrupted. Reconnecting to saved progress…');
       } finally {
@@ -84,7 +97,7 @@ export function JobProgress({ jobId, title, onDismiss,onUseResult,onRetry,onComp
       active=false;cancel.abort();detailsRequest.current?.abort();
       if (timer) clearTimeout(timer);
     };
-  }, [jobId,refresh]);
+  }, [jobId,refresh,showInChat]);
 
   const job = p?.job;
   const total = job?.total_tasks ?? 0;
@@ -140,6 +153,18 @@ export function JobProgress({ jobId, title, onDismiss,onUseResult,onRetry,onComp
 
   return (
     <>
+    {compactTarget&&compactEligible&&!finished&&!error&&job?.id===jobId&&checked?.jobId===jobId&&checked.items.length>0&&createPortal(
+      <div aria-label="Verified scripts from this chat" className="mt-5 divide-y divide-border">
+        {checked.items.map(item=>(
+          <section key={item.number} aria-label={`Verified script ${item.number} of ${item.total}`} className="py-5">
+            <div className="mb-3 flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
+              <CheckCircle2 size={14} className="text-accent" aria-hidden />
+              Verified · Script {item.number} of {item.total}
+            </div>
+            <Markdown content={item.text}/>
+          </section>
+        ))}
+      </div>,compactTarget)}
     {compactTarget&&compactEligible&&!finished&&createPortal(<div role="status" aria-label="Agents live status" className="mt-4 flex items-center gap-2 border-t border-border py-3 text-sm text-muted-foreground"><Loader2 size={14} className="shrink-0 animate-spin text-accent"/><span className="min-w-0 flex-1">{error?"Reconnecting to saved progress…":!job?"Checking saved progress…":job.status==='queued'?'Waiting for a worker':phase}{savedSource&&job?` · ${savedCount}/${selectedCount} reports read`:null}</span>{job&&<button type="button" disabled={stopping} onClick={()=>void stopAgent()} className="shrink-0 rounded-lg border border-border px-2 py-1 text-xs">{stopping?'Stopping…':'Stop agent'}</button>}</div>,compactTarget)}
     <div className="rounded-xl border border-border bg-surface p-3">
       <div className="flex items-center gap-2.5">
