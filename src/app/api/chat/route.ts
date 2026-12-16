@@ -150,14 +150,22 @@ interface OwnedConversation {
   id: string;
   version: string;
   projectId: string | null;
+  latestSavedMessage?:{role:string;content:string}|null;
 }
 
-function toOwned(data: { id?: unknown; updated_at?: unknown; project_id?: unknown } | null): OwnedConversation | null {
+function toOwned(data: { id?: unknown; updated_at?: unknown; project_id?: unknown;latest_message?:unknown } | null): OwnedConversation | null {
+  const latest=Array.isArray(data?.latest_message)?data.latest_message[0]:undefined;
   return data?.id ? {
     id: String(data.id),
     version: data.updated_at ? String(data.updated_at) : "",
     projectId: typeof data.project_id === "string" ? data.project_id : null,
+    ...(Array.isArray(data.latest_message)?{latestSavedMessage:latest&&typeof latest.role==='string'&&typeof latest.content==='string'?{role:latest.role,content:latest.content}:null}:{}),
   } : null;
+}
+function savedAnswerCandidate(messages:readonly {role:string;content:string}[]):{role:string;content:string}|null{
+  const [reply,request]=messages.filter(message=>message.role!=='system').slice(-2);
+  if(reply?.role!=='assistant'||request?.role!=='user'||request.content.length>100||reply.content.length>12_000)return null;
+  return /^(?:please\s+)?(?:(?:turn|put|format|show|present|make|shorten|summari[sz]e|explain)\s+(?:it|that|this|the (?:last|previous) (?:answer|reply))\b|explain (?:point|step|item)\s+)/i.test(request.content.trim())?reply:null;
 }
 
 /** Only spend a history read on a terse request to transform the preceding reply. */
@@ -169,10 +177,8 @@ async function hasSavedAnswer(
   signal: AbortSignal,
 ): Promise<boolean> {
   if (!conversation) return false;
-  const [reply, request] = messages.filter(message => message.role !== "system").slice(-2);
-  if (reply?.role !== "assistant" || request?.role !== "user" || request.content.length > 100 || reply.content.length > 12_000) return false;
-  const initialWords = /^(?:please\s+)?(?:(?:turn|put|format|show|present|make|shorten|summari[sz]e|explain)\s+(?:it|that|this|the (?:last|previous) (?:answer|reply))\b|explain (?:point|step|item)\s+)/i;
-  if (!initialWords.test(request.content.trim())) return false;
+  const reply=savedAnswerCandidate(messages);if(!reply)return false;
+  if(conversation.latestSavedMessage!==undefined)return conversation.latestSavedMessage?.role==='assistant'&&conversation.latestSavedMessage.content.trim()===reply.content.trim();
   try {
     const lookup = supabase.from("messages")
       .select("role, content")
@@ -197,9 +203,25 @@ async function hasSavedAnswer(
 async function ownedConversation(
   supabase: Awaited<ReturnType<typeof createSupabaseServerClient>>,
   id: string | null,
+  includeLatest=false,
+  signal?:AbortSignal,
 ): Promise<OwnedConversation | null> {
   if (!id) return null;
   try {
+    if(includeLatest){
+      // Same RLS-scoped ownership snapshot, LEFT embedding one latest row.
+      // This optional verification retains its existing750ms deadline; failure
+      // never drops the required base ownership/version lookup below.
+      const embedded=await (async()=>{try{return await supabase.from('conversations').select('id, updated_at, project_id, latest_message:messages(role,content)').eq('id',id)
+        .order('created_at',{ascending:false,referencedTable:'latest_message'}).limit(1,{referencedTable:'latest_message'})
+        .abortSignal(AbortSignal.any([AbortSignal.timeout(750),...(signal?[signal]:[])])).maybeSingle();}catch{return {data:null,error:{code:'OPTIONAL_READ_FAILED'}};}})();
+      if(!embedded.error)return toOwned(embedded.data as Parameters<typeof toOwned>[0]);
+      // A relationship absent from an older schema uses the previous two-read
+      // path. Other failed optional checks stay false, not newly authorized.
+      const base=await supabase.from('conversations').select('id, updated_at, project_id').eq('id',id).maybeSingle();
+      const owned=toOwned(base.data);
+      return owned&&!['PGRST200','PGRST201'].includes(embedded.error.code)?{...owned,latestSavedMessage:null}:owned;
+    }
     const { data } = await supabase
       .from("conversations")
       .select("id, updated_at, project_id")
@@ -508,7 +530,7 @@ export async function POST(req: Request) {
   const [catalog, { settings }, owned] = await Promise.all([
     fetchBrainModels(),
     loadWorkspaceSettings(),
-    ownedConversation(sb, asUuid(parsed.data.conversationId ?? parsed.data.conversation_id)),
+    ownedConversation(sb, asUuid(parsed.data.conversationId ?? parsed.data.conversation_id),!parsed.data.attachments?.length&&!!savedAnswerCandidate(brainMessages),req.signal),
   ]);
   const conversationId = owned?.id ?? null;
   const selection: ModelSelection = requestedSelection || settings.defaultModel || "gpt-6.1-sol";

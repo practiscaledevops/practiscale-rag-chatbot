@@ -18,6 +18,7 @@ const m = vi.hoisted(() => ({
   readSavedAnswer: vi.fn(),
   getCeoMemory: vi.fn(),
   loadDraftMemory:vi.fn(),layerRead:vi.fn(),getSession:vi.fn(),
+  embeddedLatest:undefined as unknown,embeddedError:null as {code:string}|null,ownershipReads:[] as string[],
 }));
 
 vi.mock("next/server", () => ({ after: vi.fn() }));
@@ -31,16 +32,18 @@ vi.mock("@/lib/supabase-server", () => ({
   // ownedConversationId: from("conversations").select("id").eq("id", …).maybeSingle()
   createSupabaseServerClient: async () => {
     const builder = {
-      select: () => builder,
+      select: (columns:string) => {builder.columns=columns;return builder;},
       eq: (_col: string, value: unknown) => {
         builder.id = value;
         return builder;
       },
-      maybeSingle: async () => ({
-        data: { id: builder.id, project_id: builder.id === CONVERSATION_ID ? PROJECT_ID : null },
-        error: null,
-      }),
+      order:()=>builder,limit:()=>builder,abortSignal:()=>builder,
+      maybeSingle: async () => {m.ownershipReads.push(builder.columns);return {
+        data: { id: builder.id, project_id: builder.id === CONVERSATION_ID ? PROJECT_ID : null,...(builder.columns.includes('latest_message:')&&m.embeddedLatest!==undefined?{latest_message:m.embeddedLatest}:{}) },
+        error: builder.columns.includes('latest_message:')?m.embeddedError:null,
+      };},
       id: null as unknown,
+      columns:'',
     };
     const saved = {
       select: () => saved, eq: () => saved, order: () => saved, limit: () => saved,
@@ -106,6 +109,7 @@ function brainCall() {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  m.embeddedLatest=undefined;m.embeddedError=null;m.ownershipReads=[];
   m.brainChat.mockImplementation(
     async () => new Response('0:"ok"\n', { status: 200, headers: { "content-type": "text/plain; charset=utf-8" } })
   );
@@ -121,6 +125,24 @@ beforeEach(() => {
 afterEach(()=>vi.unstubAllEnvs());
 
 describe("POST /api/chat capabilities", () => {
+  it('verifies an exact owned prior answer in the ownership snapshot without a later serial history read',async()=>{
+    m.getSessionProfile.mockResolvedValue(profile(MEMBER));
+    const reply={role:'assistant',content:'The first reminder is sent 24 hours before the appointment.'};
+    const messages=[{role:'user',content:'How do reminders work?'},reply,{role:'user',content:'Make it shorter.'}];
+    for(const latest of [[reply],[{...reply,content:'Changed saved answer.'}],[],[{role:'user',content:reply.content}]]){
+      m.embeddedLatest=latest;expect((await POST(chatRequest({messages,conversationId:STANDALONE_ID}))).status).toBe(200);
+    }
+    expect(m.brainChat.mock.calls.map(call=>call[16])).toEqual([true,false,false,false]);expect(m.readSavedAnswer).not.toHaveBeenCalled();
+    expect(m.ownershipReads).toHaveLength(4);expect(m.ownershipReads.every(columns=>columns.includes('latest_message:messages(role,content)'))).toBe(true);
+  });
+  it('keeps the required ownership read on optional snapshot failure and preserves older-schema verification',async()=>{
+    m.getSessionProfile.mockResolvedValue(profile(MEMBER));
+    const reply={role:'assistant',content:'A source-backed saved answer.'},messages=[{role:'user',content:'Question'},reply,{role:'user',content:'Make it shorter.'}];
+    m.embeddedError={code:'FETCH_ERROR'};await POST(chatRequest({messages,conversationId:STANDALONE_ID}));
+    expect(m.ownershipReads).toHaveLength(2);expect(m.ownershipReads[1]).toBe('id, updated_at, project_id');expect(m.readSavedAnswer).not.toHaveBeenCalled();expect(m.brainChat.mock.calls[0][16]).toBe(false);
+    m.embeddedError={code:'PGRST200'};m.readSavedAnswer.mockResolvedValueOnce({data:reply,error:null});await POST(chatRequest({messages,conversationId:STANDALONE_ID}));
+    expect(m.brainChat.mock.calls[1][16]).toBe(true);expect(m.readSavedAnswer).toHaveBeenCalledOnce();
+  });
   it('starts independent authorized context reads together but waits for every required result before generation',async()=>{
     vi.stubEnv('SOURCE_REPORTS_ENABLED','true');m.getSessionProfile.mockResolvedValueOnce(profile([...MEMBER,'app.projects']));
     let releaseProject!:(value:unknown)=>void,releaseMemory!:(value:unknown)=>void,releaseLayers!:(value:unknown)=>void,releaseSession!:(value:unknown)=>void;

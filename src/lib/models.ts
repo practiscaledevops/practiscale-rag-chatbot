@@ -179,9 +179,15 @@ export function normalizeCatalog(payload: unknown): BrainModel[] {
  *
  * Server-only. Do not import into a client component.
  */
+let catalogInFlight:Promise<BrainModel[]>|undefined;
 export async function fetchBrainModels(): Promise<BrainModel[]> {
   if (!BRAIN_KEY) return [...FALLBACK_MODELS];
-
+  // Catalog metadata is server/key-wide, never a user's grants. Share only a
+  // currently-running read; freshness/fallback/explicit selection stay as-is.
+  catalogInFlight??=readBrainModels().finally(()=>{catalogInFlight=undefined;});
+  return (await catalogInFlight).map(model=>({...model}));
+}
+async function readBrainModels():Promise<BrainModel[]>{
   try {
     const res = await fetch(`${BRAIN_URL}/api/v1/models`, {
       method: "GET",
