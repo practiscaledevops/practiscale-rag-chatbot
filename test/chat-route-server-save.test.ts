@@ -197,7 +197,7 @@ describe("POST /api/chat — server-side save of a finished turn", () => {
     seed([{role:'user',content:'same calls'}]);
     m.brainChat.mockResolvedValueOnce(new Response('0:"A"\nd:{"finishReason":"stop"}\n'));
     const response=await POST(new Request('http://localhost/api/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({messages:[{role:'user',content:'same calls'}],callSelectionToken:'opaque.signed',persistTurn:false})}));
-    expect(response.status).toBe(200);expect(m.brainChat.mock.calls[0].at(-1)).toBe('opaque.signed');
+    expect(response.status).toBe(200);expect(m.brainChat.mock.calls[0][18]).toBe('opaque.signed');
     expect(JSON.stringify(m.brainChat.mock.calls[0][0])).not.toContain('opaque.signed');
   });
   it("saves a turn nobody saved (the user navigated away mid-answer)", async () => {

@@ -127,13 +127,15 @@ afterEach(()=>vi.unstubAllEnvs());
 describe("POST /api/chat capabilities", () => {
   it('verifies an exact owned prior answer in the ownership snapshot without a later serial history read',async()=>{
     m.getSessionProfile.mockResolvedValue(profile(MEMBER));
-    const reply={role:'assistant',content:'The first reminder is sent 24 hours before the appointment.'};
+    const reply={role:'assistant',content:'The first reminder is sent 24 hours before the appointment.',payroll_edit:'sealed'};
     const messages=[{role:'user',content:'How do reminders work?'},reply,{role:'user',content:'Make it shorter.'}];
     for(const latest of [[reply],[{...reply,content:'Changed saved answer.'}],[],[{role:'user',content:reply.content}]]){
       m.embeddedLatest=latest;expect((await POST(chatRequest({messages,conversationId:STANDALONE_ID}))).status).toBe(200);
     }
     expect(m.brainChat.mock.calls.map(call=>call[16])).toEqual([true,false,false,false]);expect(m.readSavedAnswer).not.toHaveBeenCalled();
-    expect(m.ownershipReads).toHaveLength(4);expect(m.ownershipReads.every(columns=>columns.includes('latest_message:messages(role,content)'))).toBe(true);
+    expect(m.ownershipReads).toHaveLength(4);expect(m.ownershipReads.every(columns=>columns.includes('latest_message:messages(role,content,payroll_edit:response_metadata->receipt->>payrollEdit)'))).toBe(true);
+    expect(m.brainChat.mock.calls.map(call=>call[19])).toEqual(['sealed',undefined,undefined,undefined]);
+    expect(m.brainChat.mock.calls[0][20]).toBe(STANDALONE_ID);
   });
   it('keeps the required ownership read on optional snapshot failure and preserves older-schema verification',async()=>{
     m.getSessionProfile.mockResolvedValue(profile(MEMBER));

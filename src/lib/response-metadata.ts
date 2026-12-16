@@ -23,6 +23,8 @@ export function sanitizeResponseReceipt(raw:unknown):Record<string,unknown>|unde
  const out:Record<string,unknown>={};
  for(const key of ['model','requestedModel','repairModel','mode','engine','faithfulness','memoryScope','sourceBasis','evidenceMode','callSelectionMode']){const value=text(raw[key],1000);if(value!==undefined)out[key]=value;}
  if(text(raw.callSelectionToken,8192))out.callSelectionToken=raw.callSelectionToken;
+ if(text(raw.payrollEdit,5000))out.payrollEdit=raw.payrollEdit;
+ if(raw.payrollBasis==='previous_verified_report')out.payrollBasis=raw.payrollBasis;
  for(const key of ['words','evidenceDocuments','evidenceChunks','validCitations','invalidCitations','draftsCompared','targetWords','overlapPercent','savedScoringReportsRead'])if(typeof raw[key]==='number'&&Number.isFinite(raw[key])&&raw[key]>=0)out[key]=raw[key];
  for(const key of ['creative','revised'])if(typeof raw[key]==='boolean')out[key]=raw[key];
  for(const key of ['warnings','layers','unavailableReports','sourceClarifications'])if(Array.isArray(raw[key])){

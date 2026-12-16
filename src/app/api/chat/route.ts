@@ -150,7 +150,7 @@ interface OwnedConversation {
   id: string;
   version: string;
   projectId: string | null;
-  latestSavedMessage?:{role:string;content:string}|null;
+  latestSavedMessage?:{role:string;content:string;payrollEdit?:string}|null;
 }
 
 function toOwned(data: { id?: unknown; updated_at?: unknown; project_id?: unknown;latest_message?:unknown } | null): OwnedConversation | null {
@@ -159,12 +159,17 @@ function toOwned(data: { id?: unknown; updated_at?: unknown; project_id?: unknow
     id: String(data.id),
     version: data.updated_at ? String(data.updated_at) : "",
     projectId: typeof data.project_id === "string" ? data.project_id : null,
-    ...(Array.isArray(data.latest_message)?{latestSavedMessage:latest&&typeof latest.role==='string'&&typeof latest.content==='string'?{role:latest.role,content:latest.content}:null}:{}),
+    ...(Array.isArray(data.latest_message)?{latestSavedMessage:latest&&typeof latest.role==='string'&&typeof latest.content==='string'?{
+      role:latest.role,content:latest.content,
+      ...(typeof latest.payroll_edit==='string'&&latest.payroll_edit.length<=5000
+        ?{payrollEdit:latest.payroll_edit}:{}),
+    }:null}:{}),
   } : null;
 }
 function savedAnswerCandidate(messages:readonly {role:string;content:string}[]):{role:string;content:string}|null{
   const [reply,request]=messages.filter(message=>message.role!=='system').slice(-2);
-  if(reply?.role!=='assistant'||request?.role!=='user'||request.content.length>100||reply.content.length>12_000)return null;
+  if(reply?.role!=='assistant'||request?.role!=='user'||request.content.length>720||reply.content.length>12_000)return null;
+  if(/^(?:please\s+)?(?:make|turn|rewrite|shorten|rephrase|convert|translate|adapt|revise|edit|polish|condense|reword|format|put|based on)\b/i.test(request.content.trim()))return reply;
   return /^(?:please\s+)?(?:(?:turn|put|format|show|present|make|shorten|summari[sz]e|explain)\s+(?:it|that|this|the (?:last|previous) (?:answer|reply))\b|explain (?:point|step|item)\s+)/i.test(request.content.trim())?reply:null;
 }
 
@@ -210,11 +215,11 @@ async function ownedConversation(
   try {
     if(includeLatest){
       // Same RLS-scoped ownership snapshot, LEFT embedding one latest row.
-      // This optional verification retains its existing750ms deadline; failure
+      // Keep the snapshot bounded and fetch only the proof, not all metadata. Failure
       // never drops the required base ownership/version lookup below.
-      const embedded=await (async()=>{try{return await supabase.from('conversations').select('id, updated_at, project_id, latest_message:messages(role,content)').eq('id',id)
+      const embedded=await (async()=>{try{return await supabase.from('conversations').select('id, updated_at, project_id, latest_message:messages(role,content,payroll_edit:response_metadata->receipt->>payrollEdit)').eq('id',id)
         .order('created_at',{ascending:false,referencedTable:'latest_message'}).limit(1,{referencedTable:'latest_message'})
-        .abortSignal(AbortSignal.any([AbortSignal.timeout(750),...(signal?[signal]:[])])).maybeSingle();}catch{return {data:null,error:{code:'OPTIONAL_READ_FAILED'}};}})();
+        .abortSignal(AbortSignal.any([AbortSignal.timeout(2000),...(signal?[signal]:[])])).maybeSingle();}catch{return {data:null,error:{code:'OPTIONAL_READ_FAILED'}};}})();
       if(!embedded.error)return toOwned(embedded.data as Parameters<typeof toOwned>[0]);
       // A relationship absent from an older schema uses the previous two-read
       // path. Other failed optional checks stay false, not newly authorized.
@@ -722,7 +727,9 @@ export async function POST(req: Request) {
     combinedAttachments.length === 1 && !attachments?.length && projectFiles.length > 0,
     savedConversation,
     earlierContext,
-    parsed.data.callSelectionToken
+    parsed.data.callSelectionToken,
+    savedConversation ? owned?.latestSavedMessage?.payrollEdit : undefined,
+    owned?.id
     );
   } catch (error) {
     if (requestSignal.aborted) return new Response(null, { status: 499 });
