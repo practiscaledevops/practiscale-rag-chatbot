@@ -1,5 +1,12 @@
 import { expect, it } from 'vitest';
-import { jobCompletionPercent, savedJobStatusLabel, savedReportsRead, visibleJobTasks } from '@/lib/job-progress';
+import { jobCompletionPercent, savedJobStatusLabel, savedReportsRead, scriptProgress, visibleJobTasks } from '@/lib/job-progress';
+
+it('separates completed script counts from source coverage between worker windows',()=>{
+  for(const status of ['running','queued']){
+    expect(scriptProgress([{status,label:'3 of 10 scripts verified'}])).toEqual({label:'3 of 10 scripts verified',percent:30});
+    expect(scriptProgress([{status,label:'Read 30 of 30 reports'}])).toBeUndefined();
+  }
+});
 
 it('does not display a completed task queue as completed transcript analysis', () => {
   expect(jobCompletionPercent(true, 100, {analyzedCalls: 0, snapshotCalls: 51})).toBe(0);

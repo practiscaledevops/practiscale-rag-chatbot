@@ -10,7 +10,7 @@ import {Markdown} from './Markdown';
 import { useEffect, useRef, useState } from "react";
 import { Loader2, CheckCircle2, AlertTriangle, CircleDashed, Bot, X } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { jobCompletionPercent, savedJobStatusLabel, savedReportsRead, visibleJobTasks } from '@/lib/job-progress';
+import { jobCompletionPercent, savedJobStatusLabel, savedReportsRead, scriptProgress, visibleJobTasks } from '@/lib/job-progress';
 
 interface Progress {
   job: {
@@ -101,7 +101,8 @@ export function JobProgress({ jobId, title, onDismiss,onUseResult,onRetry,onComp
   const savedCount=savedCoverage?.reportsRead??0,selectedCount=savedCoverage?.selectedCalls??0;
   const activeTask=p?.tasks.find(task=>task.status==='running');
   const activeLabel=activeTask?.label.toLowerCase()??'';
-  const phase=activeTask?.phase==='saved_reports'?'Reading saved Scoring reports':/verif|checking.*answer|review.*draft/.test(activeLabel)?'Checking answer':/writ|compos|draft/.test(activeLabel)?'Writing':/semantic|canonical|concern|group/.test(activeLabel)?'Reviewing concerns':/read call|transcript|segment/.test(activeLabel)?'Reading calls':'Processing';
+  const series=finished?undefined:scriptProgress(p?.tasks??[]);
+  const phase=series?.label??(activeTask?.phase==='saved_reports'?'Reading saved Scoring reports':/verif|checking.*answer|review.*draft/.test(activeLabel)?'Checking answer':/writ|compos|draft/.test(activeLabel)?'Writing':/semantic|canonical|concern|group/.test(activeLabel)?'Reviewing concerns':/read call|transcript|segment/.test(activeLabel)?'Reading calls':'Processing');
   useEffect(()=>{if(job?.status)onStatus?.(jobId,job.status);},[jobId,job?.status,onStatus]);
   useEffect(()=>{
     if(job?.status!=='completed'||!summary?.deliverable||!onCompleted||(attached.current?.jobId===jobId&&attached.current.answer===summary.deliverable))return;
@@ -181,17 +182,17 @@ export function JobProgress({ jobId, title, onDismiss,onUseResult,onRetry,onComp
       </div>
       {savedSource&&<p className="mt-2 text-xs text-muted-foreground">Uses the Scoring app’s saved reports and scorecards.</p>}
       {stopNotice&&<p role="status" className="mt-2 text-xs text-muted-foreground">{stopNotice}</p>}
-      {!finished&&activeTask&&<div className="mt-3 rounded-lg bg-accent/5 p-3" role="status"><p className="text-sm font-medium">{phase}</p><p className="mt-1 whitespace-pre-wrap break-words text-xs text-muted-foreground">{activeTask.label}</p></div>}
+      {!finished&&(activeTask||series)&&<div className="mt-3 rounded-lg bg-accent/5 p-3" role="status"><p className="text-sm font-medium">{phase}</p><p className="mt-1 whitespace-pre-wrap break-words text-xs text-muted-foreground">{series?'Each script is saved and checked separately. You can keep chatting.':activeTask?.label}</p></div>}
 
       {error&&job&&<p className="mt-2 text-xs text-muted-foreground">Showing the last saved status: {savedJobStatusLabel(job.status,summary?.coverage,summary?.totalCalls)}. A connection error does not establish whether background work has stopped.</p>}
       {checkedAt&&<p className="mt-2 text-xs text-muted-foreground">Status checked <time dateTime={checkedAt}>{new Date(checkedAt).toLocaleTimeString()}</time></p>}
 
       {/* Progress bar */}
       {job && total > 0 && (
-        <div role="progressbar" aria-label={savedSource?'Saved Scoring reports read':finished ? 'Fully analyzed calls' : 'Saved processing tasks'} aria-valuenow={jobCompletionPercent(finished, pct, savedCoverage)} aria-valuemin={0} aria-valuemax={100} className="mt-3 h-1.5 w-full overflow-hidden rounded-full bg-surface-muted">
+        <div role="progressbar" aria-label={series?'Scripts verified':savedSource?'Saved Scoring reports read':finished ? 'Fully analyzed calls' : 'Saved processing tasks'} aria-valuenow={series?.percent??jobCompletionPercent(finished, pct, savedCoverage)} aria-valuemin={0} aria-valuemax={100} className="mt-3 h-1.5 w-full overflow-hidden rounded-full bg-surface-muted">
           <div
             className={cn("h-full rounded-full transition-all", job.status === "failed" ? "bg-danger" : job.status === "partial" ? "bg-warning" : "bg-accent")}
-            style={{ width: `${jobCompletionPercent(finished, pct, savedCoverage)}%` }}
+            style={{ width: `${series?.percent??jobCompletionPercent(finished, pct, savedCoverage)}%` }}
           />
         </div>
       )}

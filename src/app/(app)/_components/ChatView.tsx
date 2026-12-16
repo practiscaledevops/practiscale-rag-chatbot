@@ -1018,7 +1018,9 @@ export function ChatView({
   const setHistoricalRequest = useCallback((query: string | null) => {
     if (!query || !userId || loadedResearchScope!==researchScope) return;
     const turns=messagesRef.current.filter(message=>message.role==='user');
-    const origin=[...turns].reverse().find(message=>isCallResearchJob(message.content)||isHistoricalAudit(message.content))??turns.at(-1);
+    const latest=turns.at(-1);
+    const origin=latest&&latest.content.trim()===query.trim()?latest:
+      [...turns].reverse().find(message=>isCallResearchJob(message.content)||isHistoricalAudit(message.content))??latest;
     if(!origin)return;
     const run:ResearchRun={id:crypto.randomUUID(),requestId:crypto.randomUUID(),title:'Preparing authorized selection',query,history:recentHistory(messagesRef.current),preparing:true,startedAt:Date.now(),userId,conversationId:chatId,originTurnId:origin.id,originText:origin.content,originUserIndex:turns.indexOf(origin)};
     setAudits(previous=>{

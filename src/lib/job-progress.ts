@@ -1,6 +1,13 @@
 /** A finished task queue can still contain unreviewed calls. Show coverage,
  * rather than a false 100% completion bar, when a research result supplies it. */
 export interface JobCoverage {analyzedCalls?:number;snapshotCalls?:number;basis?:string;selectedCalls?:number;reportsRead?:number}
+/** Script composition can remain queued between worker windows. Reading all
+ * source reports alone is not the same as finishing the requested scripts. */
+export function scriptProgress(tasks: readonly {label:string;status:string}[]) {
+  const match=tasks.find(t=>t.status==='running'||t.status==='queued'&&/scripts verified$/.test(t.label))?.label.match(/^(\d+) of (\d+) scripts verified$/);
+  if(!match || Number(match[2])<1 || Number(match[1])>Number(match[2]))return;
+  return {label:match[0],percent:Math.round(Number(match[1])/Number(match[2])*100)};
+}
 export function jobCompletionPercent(finished: boolean, taskPercent: number, coverage?: JobCoverage): number {
   const saved=coverage?.basis==='saved_scoring_reports';
   const percent = (finished||saved) && coverage
