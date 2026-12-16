@@ -486,7 +486,7 @@ export async function brainChat(
   return fetch(`${BRAIN_URL}/api/v1/chat`, {
     method: "POST",
     signal: AbortSignal.any([AbortSignal.timeout(280_000), ...(signal ? [signal] : [])]),
-    headers: { ...authHeaders(), ...(sourceUserToken ? { "x-chatbot-user-token": sourceUserToken } : {}) },
+    headers: { ...authHeaders(), "x-verified-scripts": "1", ...(sourceUserToken ? { "x-chatbot-user-token": sourceUserToken } : {}) },
     body: JSON.stringify({
       messages,
       model: model ?? process.env.DEFAULT_MODEL_TIER ?? "recommended",

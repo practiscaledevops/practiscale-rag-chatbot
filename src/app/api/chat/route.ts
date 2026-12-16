@@ -788,6 +788,8 @@ export async function POST(req: Request) {
         upstream.headers.get("content-type") ?? "text/plain; charset=utf-8",
       "x-vercel-ai-data-stream": upstream.headers.get("x-vercel-ai-data-stream") ?? "v1",
       "server-timing": serverTiming,
+      "cache-control": "private, no-store, no-transform",
+      "x-accel-buffering": "no",
       ...(upstream.headers.get(DEFERRED_LEARNING_HEADER) === "1" ? { [DEFERRED_LEARNING_HEADER]: "1" } : {}),
       ...(resolvedModel ? { "x-model": resolvedModel } : {}),
       ...(provider ? { "x-provider": provider } : {}),

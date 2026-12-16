@@ -15,7 +15,7 @@ import {HistoricalAuditDialog} from './HistoricalAuditDialog';
 
 
 import { AnswerProgress,StreamingSeriesProgress } from "@/components/AnswerProgress";
-import {latestAnswerStatus} from '@/lib/answer-status';
+import {latestAnswerStatus,liveVerifiedScripts} from '@/lib/answer-status';
 import { useChat, type Message } from "@ai-sdk/react";
 import { memo, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -922,8 +922,9 @@ export function ChatView({
         sourcesCount = it.count as number;
       }
     }
-    return { label,seriesProgress, sourcesCount, sources, reportScope, confidence, routedTier, modeInfo, learning, conflicts, performance };
+    return { label,seriesProgress, verifiedScripts:liveVerifiedScripts(items), sourcesCount, sources, reportScope, confidence, routedTier, modeInfo, learning, conflicts, performance };
   }, [data, canSeeConflicts, canSeePerformance, canSaveLearning]);
+  const showVerified = busy && activity.verifiedScripts.length > 0;
 
   const [learningStates, setLearningStates] = useState<Record<string, LearningCardState>>({});
   const setLearningState = useCallback((key: string, state: LearningCardState) => {
@@ -1297,7 +1298,7 @@ export function ChatView({
       behavior: status === "streaming" ? "auto" : "smooth",
       block: "end",
     });
-  }, [messages, status, audits]);
+  }, [messages, status, audits, activity.verifiedScripts.length]);
 
   // Polling can expand a job card without changing the chat messages. Follow
   // that growth only while the reader is already following the latest turn.
@@ -1868,7 +1869,7 @@ export function ChatView({
     };
   }, [activeConversationId, hydrated]);
   const citationLinks = useMemo<CitationLinks | undefined>(() => {
-    if (busy || !activity.sources.length) return savedCitationLinks;
+    if ((busy && !showVerified) || !activity.sources.length) return savedCitationLinks;
     function findSource(id: string) {
       const key = id.toLowerCase();
       const exact = activity.sources.find((source) => source.id.toLowerCase() === key);
@@ -1889,7 +1890,7 @@ export function ChatView({
         } else savedCitationLinks?.open(id, ordinal);
       },
     };
-  }, [activity.sources, busy, savedCitationLinks]);
+  }, [activity.sources, busy, showVerified, savedCitationLinks]);
   // Executive (CEO) private-memory editor.
   const [memoryOpen, setMemoryOpen] = useState(false);
   const isCeoMode = isExecutiveMode(mode);
@@ -2399,7 +2400,7 @@ export function ChatView({
                     const shownContent = visibleAnswerText(displayedContent(m));
                     const savedAnswerId=savedResearchAnswerId(m.content);
                     const { text, options: choices } = parseOptions(shownContent);
-                    if (streamingThis && waitingForText) return null;
+                    if (streamingThis && (waitingForText || showVerified)) return null;
                     const previous = messages[idx - 1];
                     const detectedLearning = canSaveLearning && !streamingThis
                       ? (previous?.role === "user" ? session.learningByTurn?.[previous.id] : null)
@@ -2605,7 +2606,35 @@ export function ChatView({
                     </li>
                   )}
 
-                  {waitingForText && !promptEdit && (
+                  {showVerified && !promptEdit && (
+                    <li>
+                      <article aria-label="AI Brain answer" className="min-w-0">
+                        <div className="mb-4 flex items-center gap-2.5">
+                          <OrbAvatar size={27} active className="shrink-0" />
+                          <span className="text-[13px] font-semibold tracking-tight">AI Brain</span>
+                          <span className="text-xs text-muted-foreground">Showing scripts as they pass review</span>
+                        </div>
+                        <div className="divide-y divide-border">
+                          {activity.verifiedScripts.map(script=>(
+                            <section key={script.number} aria-label={`Verified script ${script.number} of ${script.total}`}
+                              className="py-6 first:pt-0 last:pb-0">
+                              <div className="mb-3 inline-flex items-center gap-1.5 rounded-full bg-accent/10 px-2.5 py-1 text-xs font-medium text-foreground">
+                                <Check size={14} className="text-accent" aria-hidden />
+                                Verified · Script {script.number} of {script.total}
+                              </div>
+                              <div className={cn("min-w-0 text-base leading-[1.7] text-foreground",responseFont === "sans" ? "font-sans" : "font-serif")}>
+                                <StreamingMarkdown content={script.text} animate={false} citationLinks={citationLinks} />
+                              </div>
+                            </section>
+                          ))}
+                        </div>
+                        <p role="status" aria-live="polite" aria-label="Script series progress" className="mt-4 text-sm text-muted-foreground">
+                          {activity.verifiedScripts.length} of {activity.verifiedScripts[0].total} verified · {activity.verifiedScripts.length===activity.verifiedScripts[0].total?"Saving in order…":"Working on the remaining scripts…"}
+                        </p>
+                      </article>
+                    </li>
+                  )}
+                  {waitingForText && !showVerified && !promptEdit && (
                     <li aria-live="polite" aria-label="Assistant is working" className="flex items-start gap-2.5">
                       <OrbAvatar size={24} active className="mt-0.5 shrink-0" />
                       <div className="flex flex-wrap items-center gap-2.5 pt-0.5">
@@ -2618,7 +2647,7 @@ export function ChatView({
                       </div>
                     </li>
                   )}
-                  {!promptEdit&&busy&&!waitingForText&&activity.seriesProgress&&activity.label&&<li><StreamingSeriesProgress busy={busy} hasAnswerText={!waitingForText} label={activity.label} seriesProgress={activity.seriesProgress}/></li>}
+                  {!promptEdit&&busy&&!showVerified&&!waitingForText&&activity.seriesProgress&&activity.label&&<li><StreamingSeriesProgress busy={busy} hasAnswerText={!waitingForText} label={activity.label} seriesProgress={activity.seriesProgress}/></li>}
                 </ul>
 
                 {!busy && canRefreshAppointments && (
