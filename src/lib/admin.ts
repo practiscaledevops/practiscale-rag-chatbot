@@ -122,11 +122,24 @@ export async function getSessionProfile(
   if (!user) return null;
 
   const supabase = await createSupabaseServerClient();
-  const { data: profile } = await supabase
+  const profileColumns="id, email, display_name, role, is_active, permissions, can_use_all_models, team_id";
+  // LEFT embedding keeps profiles with no visible team. Both tables still use
+  // this caller's RLS; the verified FK removes a serial team-name roundtrip.
+  const joined = await supabase
     .from("profiles")
-    .select("id, email, display_name, role, is_active, permissions, can_use_all_models, team_id")
+    .select(profileColumns+", team:teams!profiles_team_id_fkey(id,name)")
     .eq("id", user.id)
     .maybeSingle();
+  let profile=joined.data as Record<string,unknown>|null;
+  let legacyTeamLookup=false;
+  if(joined.error){
+    // Only an absent relationship/schema cache supports the legacy path. A
+    // denied/failed read must not become default active-user permissions.
+    if(joined.error.code!=='PGRST200')return null;
+    const legacy=await supabase.from('profiles').select(profileColumns).eq('id',user.id).maybeSingle();
+    if(legacy.error)return null;
+    profile=legacy.data as Record<string,unknown>|null;legacyTeamLookup=true;
+  }
 
   // Deactivated → treated as signed out everywhere (see the doc comment).
   if (profile?.is_active === false) return null;
@@ -134,7 +147,10 @@ export async function getSessionProfile(
   // Resolve the primary team's name (RLS lets a member read their team).
   let team: { id: string; name: string } | null = null;
   const teamId = profile?.team_id as string | null | undefined;
-  if (teamId) {
+  const embedded=Array.isArray(profile?.team)?(profile.team.length===1?profile.team[0]:null):profile?.team;
+  if(teamId&&embedded&&typeof embedded==='object'&&'id' in embedded&&embedded.id===teamId){
+    team={id:teamId,name:'name' in embedded&&typeof embedded.name==='string'?embedded.name:''};
+  }else if (teamId&&legacyTeamLookup) {
     const { data: t } = await supabase
       .from("teams")
       .select("id, name")
