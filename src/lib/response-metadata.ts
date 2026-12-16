@@ -21,6 +21,11 @@ export function responseTimeMs(input:unknown){
 export function sanitizeResponseReceipt(raw:unknown):Record<string,unknown>|undefined{
  if(!object(raw))return;
  const out:Record<string,unknown>={};
+ const framework=raw.writingFramework;
+ if(object(framework)&&typeof framework.ref==='string'&&/^[A-Z]{2,8}-\d{3,6}$/.test(framework.ref)&&
+    typeof framework.version==='number'&&Number.isSafeInteger(framework.version)&&framework.version>0){
+  out.writingFramework={ref:framework.ref,version:framework.version};
+ }
  for(const key of ['model','requestedModel','repairModel','mode','engine','faithfulness','memoryScope','sourceBasis','evidenceMode','callSelectionMode']){const value=text(raw[key],1000);if(value!==undefined)out[key]=value;}
  if(text(raw.callSelectionToken,8192))out.callSelectionToken=raw.callSelectionToken;
  if(text(raw.payrollEdit,5000))out.payrollEdit=raw.payrollEdit;

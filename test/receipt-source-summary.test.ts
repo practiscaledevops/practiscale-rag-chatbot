@@ -31,3 +31,12 @@ it('uses a wrapping read-only note with native keyboard-accessible details and n
 it('uses visible text when a contradictory zero word receipt accompanies a nonempty answer',()=>{
  const html=render({model:'none',words:0});expect(html).toContain('4 words');expect(html).not.toContain('0 words');
 });
+import {sanitizeResponseReceipt as savedFrameworkReceipt} from '@/lib/response-metadata';
+it('keeps the selected writing framework and version, excluding the source body, on reload',()=>{
+ const raw={writingFramework:{ref:'GEN-019',version:2,context:'sensitive full text'}};
+ const saved=savedFrameworkReceipt(raw);
+ expect(saved).toEqual({writingFramework:{ref:'GEN-019',version:2}});
+ expect(receiptSourceSummary(saved!,true)).toContain('writing framework GEN-019 v2');
+ expect(receiptSourceSummary(raw)).toContain('writing framework GEN-019 v2');
+ expect(receiptSourceSummary({writingFramework:{ref:'secret',version:1}})).toBeNull();
+});

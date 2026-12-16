@@ -12,6 +12,10 @@ function reportList(values:string[]):string{
 export function receiptSourceSummary(receipt:Record<string,unknown>,historical=false):string|null{
  const parts:string[]=[],coverage=row(receipt.coverage),projection=row(receipt.sourceProjection);
  const basis=receipt.sourceBasis??coverage?.basis;
+ const framework=row(receipt.writingFramework);
+ if(typeof framework?.ref==='string'&&/^[A-Z]{2,8}-\d{3,6}$/.test(framework.ref)&&(count(framework.version)??0)>0){
+  parts.push('writing framework '+framework.ref+' v'+String(framework.version));
+ }
  if(basis==='saved_scoring_reports'){
   const read=count(receipt.savedScoringReportsRead)??count(coverage?.reportsRead),selected=count(coverage?.selectedCalls);
   parts.push(read===null?'saved Scoring reports':`${read}${selected!==null&&read<=selected?`/${selected}`:''} saved Scoring ${read===1&&selected===null?'report':'reports'} read`);
