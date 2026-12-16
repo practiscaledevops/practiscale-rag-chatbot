@@ -1,5 +1,5 @@
 "use client";
-import {recoverSavedReply,recoveryTarget,type RecoveryTarget} from '@/lib/saved-reply-recovery';
+import {recoverSavedReply,recoveryTarget,savedReplyRecoveryReason,savedReplyAttemptKey,type RecoveryTarget} from '@/lib/saved-reply-recovery';
 import {sourceFailureRetry} from '@/lib/source-failure-retry';
 import {latestCallSelectionToken} from '@/lib/response-metadata';
 import { visibleAnswerText } from "@/lib/answer-display";
@@ -715,6 +715,13 @@ export function ChatView({
   // answer — whichever instance (this view, an earlier one, a background
   // runner) started the request.
 
+  const recoveryEpochRef=useRef(0);
+  const savedRecoveryTargetRef=useRef<RecoveryTarget|null>(null);
+  const previousRecoveryBusyRef=useRef(false);
+  const attemptedRecoveryRef=useRef<string|null>(null);
+  const [savedReplyCheck,setSavedReplyCheck]=useState<{key:string;state:'checking'|'unavailable'}|null>(null);
+  const [recoveredStreamError,setRecoveredStreamError]=useState<Error|null>(null);
+  const [savedReplyRestored,setSavedReplyRestored]=useState(false);
   const {
     messages,
     setMessages,
@@ -731,7 +738,16 @@ export function ChatView({
   } = useChat({
     id: chatId,
     api: "/api/chat",
-    experimental_prepareRequestBody: (request) => prepareChatRequest(request, chatBody),
+    experimental_prepareRequestBody: (request) => {
+      const prepared=prepareChatRequest(request,chatBody),id=(prepared as {conversationId?:unknown}).conversationId;
+      // Capture before transport/busy state: a data-only stream may settle
+      // ready before React ever renders submitted. New attempts fence old GETs.
+      recoveryEpochRef.current++;
+      savedRecoveryTargetRef.current=recoveryTarget(chatId,typeof id==='string'?id:null,request.messages,recoveryEpochRef.current);
+      previousRecoveryBusyRef.current=true;attemptedRecoveryRef.current=null;
+      setSavedReplyCheck(null);setRecoveredStreamError(null);setSavedReplyRestored(false);
+      return prepared;
+    },
     // Registers each request's abort handle under the chat, so Stop works on a
     // stream this view re-attached to (started by an earlier view or a runner).
     fetch: trackedFetch(chatId),
@@ -757,12 +773,6 @@ export function ChatView({
   const isEditingPrompt = promptEdit !== null;
   const composerValue = promptEdit?.text ?? input;
   const busy = status === "submitted" || status === "streaming";
-  const recoveryEpochRef=useRef(0);
-  const savedRecoveryTargetRef=useRef<RecoveryTarget|null>(null);
-  const previousRecoveryBusyRef=useRef(false);
-  const attemptedRecoveryErrorRef=useRef<Error|null>(null);
-  const [recoveredStreamError,setRecoveredStreamError]=useState<Error|null>(null);
-  const [savedReplyRestored,setSavedReplyRestored]=useState(false);
   const displayError=error&&error!==recoveredStreamError?error:undefined;
   const retryNotice=!busy?sourceFailureRetry(messages,data??[]):null;
   const reportFailure=!!retryNotice;
@@ -1242,6 +1252,10 @@ export function ChatView({
       ) {
         void compact("auto");
       }
+    }else{
+      // A ready-but-empty stream must not flush the next queued request with
+      // missing context while its saved answer is being checked.
+      setQueuePaused(chatId,true);
     }
     // Keyed on status only: re-running on every `messages` update would fire
     // mid-stream. persistTurn reads the latest messages via closure.
@@ -1986,6 +2000,11 @@ export function ChatView({
     !!lastMsg &&
     lastMsg.role === "assistant" &&
     !displayedContent(lastMsg).trim();
+  const recoveryReason=savedReplyRecoveryReason(status,displayError,emptyOutput);
+  const activeRecoveryTarget=savedRecoveryTargetRef.current;
+  const matchingSavedReplyCheck=activeRecoveryTarget&&activeRecoveryTarget.epoch===recoveryEpochRef.current&&activeRecoveryTarget.chatId===chatId&&activeRecoveryTarget.userId===lastUserMessage?.id&&savedReplyCheck?.key===savedReplyAttemptKey(activeRecoveryTarget)?savedReplyCheck:null;
+  const willCheckSavedReply=!!recoveryReason&&!!activeRecoveryTarget&&activeRecoveryTarget.epoch===recoveryEpochRef.current&&activeRecoveryTarget.chatId===chatId&&activeRecoveryTarget.userId===lastUserMessage?.id&&attemptedRecoveryRef.current!==savedReplyAttemptKey(activeRecoveryTarget)&&!compacting&&!promptEdit&&!editingId&&!pendingSend&&queue.length===0;
+  const checkingSavedReply=!!recoveryReason&&(matchingSavedReplyCheck?.state==='checking'||willCheckSavedReply);
 
   // Context window usage: what the model will see (latest summary onward),
   // measured against the window the Brain actually keeps — tokens (capped at
@@ -2140,13 +2159,15 @@ export function ChatView({
   useEffect(()=>{
     if(busy){
       const target=recoveryTarget(chatId,activeConversationId??conversationIdRef.current,messagesRef.current,recoveryEpochRef.current);
-      if(target&&(!previousRecoveryBusyRef.current||savedRecoveryTargetRef.current?.userId!==target.userId)){savedRecoveryTargetRef.current=target;attemptedRecoveryErrorRef.current=null;setRecoveredStreamError(null);}
+      if(target&&(!previousRecoveryBusyRef.current||savedRecoveryTargetRef.current?.userId!==target.userId||savedRecoveryTargetRef.current?.userTime!==target.userTime)){savedRecoveryTargetRef.current=target;attemptedRecoveryRef.current=null;setRecoveredStreamError(null);setSavedReplyCheck(null);}
       previousRecoveryBusyRef.current=true;setSavedReplyRestored(false);return;
     }
     previousRecoveryBusyRef.current=false;
     const target=savedRecoveryTargetRef.current;
-    if(status!=='error'||!error||attemptedRecoveryErrorRef.current===error||!target||recoveryViewRef.current.blocked)return;
-    attemptedRecoveryErrorRef.current=error;
+    if(!recoveryReason||!target||target.epoch!==recoveryEpochRef.current||recoveryViewRef.current.blocked)return;
+    const key=savedReplyAttemptKey(target);
+    if(attemptedRecoveryRef.current===key)return;
+    attemptedRecoveryRef.current=key;setSavedReplyCheck({key,state:'checking'});
     const controller=new AbortController();
     void recoverSavedReply({target,signal:controller.signal,current:()=>({
       ...recoveryViewRef.current,epoch:recoveryEpochRef.current,messages:messagesRef.current,
@@ -2155,12 +2176,14 @@ export function ChatView({
       if(controller.signal.aborted)return;
       const restored=next as Message[],answer=restored.at(-1)!;
       messagesRef.current=restored;recordFinished(chatId,answer.id,answer.content);noteSavedThread(chatId,restored);
-      setMessages(restored);setData(undefined);setRecoveredStreamError(error);setSavedReplyRestored(true);
+      const token=(answer as Message&{responseMetadata?:{receipt?:{callSelectionToken?:unknown}}}).responseMetadata?.receipt?.callSelectionToken;
+      if(typeof token==='string'&&token.length>0&&token.length<=8192)setCohortReference({chatId,token});
+      setMessages(restored);setData(undefined);setRecoveredStreamError(error??null);setSavedReplyRestored(true);
       // The owned answer already exists on the server. Do not POST history,
       // retry generation, add usage, or automatically resume a paused queue.
-    }});
+    }}).then(restored=>{if(!controller.signal.aborted)setSavedReplyCheck(restored?null:{key,state:'unavailable'});}).catch(()=>{if(!controller.signal.aborted)setSavedReplyCheck({key,state:'unavailable'});});
     return()=>controller.abort();
-  },[status,error,busy,chatId,activeConversationId,compacting,promptEdit,editingId,pendingSend,queue.length,setMessages,setData]);
+  },[status,error,busy,chatId,activeConversationId,compacting,promptEdit,editingId,pendingSend,queue.length,emptyOutput,recoveryReason,lastUserMessage?.id,isoOrUndefined(lastUserMessage?.createdAt),setMessages,setData]);
 
   const suggestions: Suggestion[] = (MODE_SUGGESTIONS[mode] ?? SUGGESTIONS).slice(0, 3);
 
@@ -2583,14 +2606,15 @@ export function ChatView({
                     <span>Runs a new complete scan. This can take longer than the saved report.</span>
                   </div>
                 )}
-                {reportFailure && !promptEdit && (
+                {checkingSavedReply&&!promptEdit&&<p role="status" aria-live="polite" className="mt-4 flex items-center gap-2 text-xs text-muted-foreground"><Loader2 size={14} className="animate-spin" aria-hidden/>Checking this conversation for a saved reply…</p>}
+                {reportFailure && !checkingSavedReply && !promptEdit && (
                   <div role="alert" className="mt-5 rounded-xl border border-warning/30 bg-warning/10 px-3.5 py-2.5 text-sm">
                     <p>{retryNotice?.message}</p>
                     <Button variant="secondary" size="sm" className="mt-2" onClick={regenerate}><RefreshCw size={14} />{retryNotice?.label}</Button>
                   </div>
                 )}
-                {savedReplyRestored&&!displayError&&<p role="status" className="mt-4 text-xs text-muted-foreground">Saved reply restored after the connection was interrupted.</p>}
-                {displayError && !promptEdit && (
+                {savedReplyRestored&&!displayError&&<p role="status" className="mt-4 text-xs text-muted-foreground">Saved reply restored for this request.</p>}
+                {displayError && !checkingSavedReply && !promptEdit && (
                   <div
                     role="alert"
                     className="mt-5 flex flex-col gap-1.5 rounded-xl border border-danger/30 bg-danger/10 px-3.5 py-2.5 text-[13px] text-danger"
@@ -2609,22 +2633,19 @@ export function ChatView({
                   </div>
                 )}
 
-                {emptyOutput && !reportFailure && !promptEdit && (
+                {emptyOutput && !checkingSavedReply && !reportFailure && !promptEdit && (
                   <div
                     role="alert"
                     className="mt-5 flex flex-col gap-1.5 rounded-xl border border-warning/30 bg-warning/10 px-3.5 py-2.5 text-[13px] text-foreground"
                   >
-                    <span className="font-medium">The model returned no output.</span>
+                    <span className="font-medium">No reply text arrived in this chat.</span>
                     <p className="text-muted-foreground">
-                      This can happen with a specific model. Try again, or switch to the Recommended model.
+                      {matchingSavedReplyCheck?.state==='unavailable'?'Couldn’t restore a saved reply for this attempt. Retrying may run the request again.':'You can retry this request.'}
                     </p>
                     <div className="mt-0.5 flex flex-wrap gap-2">
                       <Button variant="secondary" size="sm" onClick={regenerate}>
                         <RefreshCw size={14} />
                         Retry
-                      </Button>
-                      <Button variant="ghost" size="sm" onClick={retryWithRecommended}>
-                        Try Recommended model
                       </Button>
                     </div>
                   </div>

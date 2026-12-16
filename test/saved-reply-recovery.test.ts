@@ -1,11 +1,40 @@
 import {it,expect,vi,afterEach} from 'vitest';
-import {recoveredReply,recoveryTarget,recoverSavedReply,type RecoveryCurrent,type RecoveryTarget} from '@/lib/saved-reply-recovery';
+import {recoveredReply,recoveryTarget,recoverSavedReply,savedReplyRecoveryReason,savedReplyAttemptKey,type RecoveryCurrent,type RecoveryTarget} from '@/lib/saved-reply-recovery';
 import {markInflight,markDone,getChatSession} from '@/lib/chat-sessions';
 const time='2026-12-10T22:00:00.000Z',marker='[Completed research job: 11111111-1111-4111-8111-111111111111]';
 const target:RecoveryTarget={chatId:'chat',conversationId:'owned',userId:'local-user-id',userContent:'Write that script',userTime:time,epoch:0,attemptStartedAt:Date.parse(time)+100};
 const current=():RecoveryCurrent=>({chatId:'chat',conversationId:'owned',epoch:0,blocked:false,messages:[{id:'local-user-id',role:'user',content:'Write that script',createdAt:time},{id:'local-answer',role:'assistant',content:''}]});
 const saved=()=>({conversationId:'owned',messages:[{id:'database-user-id',role:'user',content:'Write that script',createdAt:time},{id:'database-answer-id',role:'assistant',content:'Complete saved script\n\n'+marker,createdAt:'2026-12-10T22:00:31.000Z'}]});
 afterEach(()=>vi.useRealTimers());
+it('treats ready-empty as a saved-reply recovery candidate without blaming a provider or replaying a request',()=>{
+ expect(savedReplyRecoveryReason('ready',undefined,true)).toBe('empty');
+ expect(savedReplyRecoveryReason('error',new Error('interrupted'),false)).toBe('error');
+ expect(savedReplyRecoveryReason('ready',undefined,false)).toBeNull();expect(savedReplyRecoveryReason('streaming',undefined,true)).toBeNull();
+ expect(savedReplyAttemptKey(target)).not.toBe(savedReplyAttemptKey({...target,chatId:'another-thread'}));
+ expect(savedReplyAttemptKey(target)).not.toBe(savedReplyAttemptKey({...target,epoch:1}));
+});
+it('recovers a delayed third-turn business report after ready-empty at9.374s using GETs only and preserving the first two turns',async()=>{
+ vi.useFakeTimers();const started=Date.parse(time);vi.setSystemTime(started+9374);
+ const first=[{id:'u1',role:'user',content:'how many appointment setters we have',createdAt:'2026-12-10T21:58:00Z'},{id:'a1',role:'assistant',content:'Setter report.'},{id:'u2',role:'user',content:'which team is performing best',createdAt:'2026-12-10T21:59:00Z'},{id:'a2',role:'assistant',content:'Team report.'}];
+ const live:RecoveryCurrent={...current(),messages:[...first,{id:'u3',role:'user',content:'Show-up rate this month',createdAt:time},{id:'empty3',role:'assistant',content:''}]};
+ const third={...target,userId:'u3',userContent:'Show-up rate this month'};
+ const fetcher=vi.fn().mockImplementation(async()=>Response.json({conversationId:'owned',messages:Date.now()>=started+14000?[{id:'stored-u3',role:'user',content:third.userContent,createdAt:time},{id:'stored-a3',role:'assistant',content:'Business report: the source-calculated show-up rate.',createdAt:new Date(started+14000).toISOString()}]:[]}));
+ const apply=vi.fn();expect(savedReplyRecoveryReason('ready',undefined,true)).toBe('empty');
+ const pending=recoverSavedReply({target:third,current:()=>live,apply,signal:new AbortController().signal,fetcher});
+ await vi.advanceTimersByTimeAsync(4749);expect(apply).not.toHaveBeenCalled();await vi.advanceTimersByTimeAsync(1);
+ expect(await pending).toBe(true);expect(fetcher).toHaveBeenCalledTimes(3);expect(fetcher.mock.calls.every(call=>call[1].method==='GET')).toBe(true);
+ const restored=apply.mock.calls[0][0];expect(restored.slice(0,4)).toEqual(first);expect(restored[4]).toBe(live.messages[4]);expect(restored[5].content).toBe('Business report: the source-calculated show-up rate.');
+ expect(live.messages[5].content).toBe('');expect(apply).toHaveBeenCalledOnce();
+});
+it('does not apply delayed empty-output recovery after a chat switch or Stop during its waiting period',async()=>{
+ vi.useFakeTimers();let live=current();const fetcher=vi.fn().mockResolvedValue(Response.json(saved())),apply=vi.fn();
+ const pending=recoverSavedReply({target,current:()=>live,apply,signal:new AbortController().signal,fetcher,delays:[250,1500]});
+ live={...live,chatId:'other-thread',epoch:1};await vi.advanceTimersByTimeAsync(250);
+ expect(await pending).toBe(false);expect(fetcher).not.toHaveBeenCalled();expect(apply).not.toHaveBeenCalled();
+});
+it('replaces a whitespace-only empty stream placeholder with the exact saved reply',()=>{
+ const live=current();live.messages[1].content=' \n ';expect(recoveredReply(target,live,saved())?.[1].content).toContain('Complete saved script');
+});
 it('restores the exact persisted pair without replacing history/user identity or losing raw follow-up marker',()=>{
  const live=current(),result=recoveredReply(target,live,saved());
  expect(result?.[0]).toBe(live.messages[0]);expect(result?.[1].id).toBe('local-answer');expect(result?.[1].content).toContain(marker);expect(live.messages[1].content).toBe('');

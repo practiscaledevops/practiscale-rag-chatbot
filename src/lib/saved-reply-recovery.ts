@@ -4,6 +4,14 @@ export type RecoveryMessage={id:string;role:string;content:string;createdAt?:unk
 export type RecoveryTarget={chatId:string;conversationId:string;userId:string;userContent:string;userTime:string;epoch:number;attemptStartedAt:number};
 export type SavedReplySnapshot={conversationId:string;messages:RecoveryMessage[]};
 export type RecoveryCurrent={chatId:string;conversationId:string|null;epoch:number;blocked:boolean;messages:RecoveryMessage[]};
+/** An HTTP200 stream can settle ready without any answer text. That is also
+ * eligible for saved-turn reads; it is not proof of a model/provider failure. */
+export function savedReplyRecoveryReason(status:string,error:unknown,emptyOutput:boolean):'error'|'empty'|null{
+ return status==='error'&&error?'error':status==='ready'&&emptyOutput?'empty':null;
+}
+export function savedReplyAttemptKey(target:RecoveryTarget):string{
+ return JSON.stringify([target.chatId,target.conversationId,target.userId,target.userTime,target.epoch,target.attemptStartedAt]);
+}
 export function recoveryTarget(chatId:string,conversationId:string|null,messages:RecoveryMessage[],epoch:number):RecoveryTarget|null{
  const user=[...messages].reverse().find(m=>m.role==='user'),time=isoOrUndefined(user?.createdAt);
  return conversationId&&user&&time?{chatId,conversationId,userId:user.id,userContent:user.content,userTime:time,epoch,attemptStartedAt:Date.now()}:null;
@@ -20,7 +28,7 @@ export function recoveredReply<T extends RecoveryMessage>(target:RecoveryTarget,
  const savedTime=isoOrUndefined(previous.createdAt),answerTime=isoOrUndefined(last.createdAt);
  if(!savedTime||Math.abs(Date.parse(savedTime)-Date.parse(target.userTime))>1||!answerTime||Date.parse(answerTime)<Date.parse(savedTime)||Date.parse(answerTime)<target.attemptStartedAt)return null;
  const partial=messages[index+1];
- if(partial?.content&&!last.content.startsWith(partial.content))return null;
+ if(partial?.content.trim()&&!last.content.startsWith(partial.content))return null;
  const answer={...(partial??{}),id:last.responseMetadata?.assistantMessageId??partial?.id??last.id,role:'assistant',content:last.content,createdAt:partial?.createdAt??new Date(answerTime),responseMetadata:last.responseMetadata} as T;
  return [...messages.slice(0,index+1),answer];
 }
