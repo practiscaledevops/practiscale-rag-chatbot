@@ -568,7 +568,12 @@ export async function POST(req: Request) {
   //         becomes "auto". The Brain re-intersects with the key scope.
   const requestedScope = canScopeSources ? parsed.data.knowledgeScope : undefined;
   const projectId = owned?.projectId;
-  const [availableScopes, executiveMemory, projectContext, savedConversation] = await Promise.all([
+  const creativeSettings = creativeSettingsSchema.parse(parsed.data.creative ?? {});
+  const latestQuery = [...brainMessages].reverse().find(m => m.role === "user")?.content ?? "";
+  const layerIds=[...new Set(creativeSettings.promptIds)];
+  // All account/model/source gates above are resolved. These independent reads
+  // retain owner RLS and are ALL awaited before any Brain generation starts.
+  const [availableScopes, executiveMemory, projectContext, savedConversation,layerRead,memory,sourceSessionRead] = await Promise.all([
     // Only an id this app doesn't know yet needs the Brain's (cached) catalogue.
     requestedScope && !isKnownKnowledgeScope(requestedScope) ? fetchBrainKnowledgeScopes() : null,
     isExecutiveMode(mode) && canUseExecutive(access) ? getCeoMemory(profile.userId) : "",
@@ -577,7 +582,14 @@ export async function POST(req: Request) {
       ? loadProjectContext(sb, projectId)
       : null,
     parsed.data.attachments?.length ? false : hasSavedAnswer(sb, owned, profile.userId, brainMessages, req.signal),
+    layerIds.length?sb.from("user_prompts").select("id, title, body").eq("user_id",profile.userId).in("id",layerIds):{data:[],error:null},
+    isCreativeRequest(latestQuery)?loadDraftMemory(sb,profile.userId,latestQuery,conversationId,creativeSettings.memoryScope):{drafts:[],warning:null},
+    // This still supplies only a bearer token. Brain verifies the session and
+    // current source permission; a parallel lookup does not authorize access.
+    process.env.SOURCE_REPORTS_ENABLED==="true"?sb.auth.getSession().then(session=>({ok:true as const,session}),error=>({ok:false as const,error})):{ok:true as const,session:null},
   ]);
+  if(layerRead.error)return Response.json({error:"Could not load instruction layers."},{status:503});
+  if(layerRead.data?.length!==layerIds.length)return Response.json({error:"A selected instruction layer is unavailable to your account."},{status:403});
   const knowledgeScope = resolveKnowledgeScope(requestedScope, {
     allowedSourceTypes: sourceTypes,
     sensitiveSourceTypes: SENSITIVE_SOURCE_TYPES,
@@ -608,20 +620,10 @@ export async function POST(req: Request) {
   }
   const projectFiles = projectContext?.files ?? [];
 
-  const creativeSettings = creativeSettingsSchema.parse(parsed.data.creative ?? {});
-  const latestQuery = [...brainMessages].reverse().find(m => m.role === "user")?.content ?? "";
   const warnings: string[] = [];
-  let layers: { title: string; body: string }[] = [];
-  if (creativeSettings.promptIds.length) {
-    const ids = [...new Set(creativeSettings.promptIds)];
-    const { data, error } = await sb.from("user_prompts").select("id, title, body").eq("user_id", profile.userId).in("id", ids);
-    if (error) return Response.json({ error: "Could not load instruction layers." }, { status: 503 });
-    if (data?.length !== ids.length) return Response.json({ error: "A selected instruction layer is unavailable to your account." }, { status: 403 });
-    layers = ids.map(id => data!.find(p => p.id === id)!);
-  }
+  const layers: {title:string;body:string}[]=layerIds.map(id=>layerRead.data!.find(p=>p.id===id)!);
   try { directives = composePromptLayers(directives, layers, creativeSettings.messageInstructions); }
   catch (e) { return Response.json({ error: e instanceof Error ? e.message : "Instruction layers are too large." }, { status: 413 }); }
-  const memory = isCreativeRequest(latestQuery) ? await loadDraftMemory(sb, profile.userId, latestQuery, conversationId, creativeSettings.memoryScope) : { drafts: [], warning: null };
   if (memory.warning) warnings.push(memory.warning);
   const creativeContext = { ...creativeSettings, layerNames: [...layers.map(p => p.title), ...(creativeSettings.messageInstructions ? ["Per-message"] : [])], drafts: memory.drafts, priorSourceIds: "priorSourceIds" in memory ? memory.priorSourceIds : [], warnings };
 
@@ -674,10 +676,10 @@ export async function POST(req: Request) {
   let upstream: Response;
   let upstreamStartedAt: number;
   try {
+    if(!sourceSessionRead.ok)throw sourceSessionRead.error;
+    const sourceSession=sourceSessionRead.session;
     // Used only as a bearer token: Brain validates it with the issuing Auth
     // server and checks live Payroll permissions before any source read.
-    const sourceSession = process.env.SOURCE_REPORTS_ENABLED === "true"
-      ? await sb.auth.getSession() : null;
     upstreamStartedAt = performance.now();
     upstream = await brainChat(
     brainMessages,

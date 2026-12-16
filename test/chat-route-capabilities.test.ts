@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach,beforeEach, describe, expect, it, vi } from "vitest";
 
 // POST /api/chat capability enforcement: "chat.knowledge" to chat at all,
 // "chat.source_scope" for collections + the Search-in scope, "app.projects" for
@@ -17,6 +17,7 @@ const m = vi.hoisted(() => ({
   loadProjectContext: vi.fn(),
   readSavedAnswer: vi.fn(),
   getCeoMemory: vi.fn(),
+  loadDraftMemory:vi.fn(),layerRead:vi.fn(),getSession:vi.fn(),
 }));
 
 vi.mock("next/server", () => ({ after: vi.fn() }));
@@ -45,11 +46,13 @@ vi.mock("@/lib/supabase-server", () => ({
       select: () => saved, eq: () => saved, order: () => saved, limit: () => saved,
       abortSignal: () => saved, maybeSingle: m.readSavedAnswer,
     };
-    return { from: (table: string) => table === "messages" ? saved : builder };
+    const layers={select:()=>layers,eq:()=>layers,in:()=>layers,then:(resolve:(value:unknown)=>unknown,reject:(error:unknown)=>unknown)=>m.layerRead().then(resolve,reject)};
+    return { from: (table: string) => table === "messages" ? saved : table==='user_prompts'?layers:builder,auth:{getSession:m.getSession} };
   },
 }));
 vi.mock("@/lib/project-context", () => ({ loadProjectContext: m.loadProjectContext }));
 vi.mock("@/lib/ceo-memory", () => ({ getCeoMemory: m.getCeoMemory }));
+vi.mock('@/lib/creative-memory',()=>({loadDraftMemory:m.loadDraftMemory}));
 vi.mock("@/lib/audit", () => ({ audit: vi.fn(async () => undefined) }));
 vi.mock("@/lib/models", async (importOriginal) => ({ ...await importOriginal<typeof import("@/lib/models")>(), fetchBrainModels: vi.fn(async () => []), isSelectionAllowed: () => true }));
 vi.mock("@/lib/settings", async () => {
@@ -108,14 +111,47 @@ beforeEach(() => {
   );
   m.fetchBrainKnowledgeScopes.mockResolvedValue([]);
   m.getCeoMemory.mockResolvedValue("");
+  m.loadDraftMemory.mockResolvedValue({drafts:[],warning:null});m.layerRead.mockResolvedValue({data:[],error:null});m.getSession.mockResolvedValue({data:{session:{access_token:'verified-session-token'}},error:null});
   m.loadProjectContext.mockResolvedValue({
     name: "Launch",
     instructions: "Keep answers short.",
     files: [{ name: "brief.md", text: "Project brief" }],
   });
 });
+afterEach(()=>vi.unstubAllEnvs());
 
 describe("POST /api/chat capabilities", () => {
+  it('starts independent authorized context reads together but waits for every required result before generation',async()=>{
+    vi.stubEnv('SOURCE_REPORTS_ENABLED','true');m.getSessionProfile.mockResolvedValueOnce(profile([...MEMBER,'app.projects']));
+    let releaseProject!:(value:unknown)=>void,releaseMemory!:(value:unknown)=>void,releaseLayers!:(value:unknown)=>void,releaseSession!:(value:unknown)=>void;
+    m.loadProjectContext.mockImplementationOnce(()=>new Promise(resolve=>{releaseProject=resolve;}));
+    m.loadDraftMemory.mockImplementationOnce(()=>new Promise(resolve=>{releaseMemory=resolve;}));
+    m.layerRead.mockImplementationOnce(()=>new Promise(resolve=>{releaseLayers=resolve;}));
+    m.getSession.mockImplementationOnce(()=>new Promise(resolve=>{releaseSession=resolve;}));
+    const pending=POST(chatRequest({conversationId:CONVERSATION_ID,messages:[{role:'user',content:'Write a useful script from these company records.'}],creative:{promptIds:[COLLECTION_ID]}}));
+    await vi.waitFor(()=>{expect(m.loadProjectContext).toHaveBeenCalledOnce();expect(m.loadDraftMemory).toHaveBeenCalledOnce();expect(m.layerRead).toHaveBeenCalledOnce();expect(m.getSession).toHaveBeenCalledOnce();});
+    expect(m.brainChat).not.toHaveBeenCalled();
+    releaseProject({name:'Launch',instructions:'Authorized project instruction.',files:[]});releaseLayers({data:[{id:COLLECTION_ID,title:'Owned layer',body:'Authorized owner instruction.'}],error:null});releaseSession({data:{session:{access_token:'verified-session-token'}},error:null});
+    await Promise.resolve();expect(m.brainChat).not.toHaveBeenCalled();
+    releaseMemory({drafts:[{id:'owned-draft',content:'Previously approved draft.'}],warning:'One saved history read was unavailable.'});
+    expect((await pending).status).toBe(200);const call=m.brainChat.mock.calls[0];
+    expect(call[4]).toContain('Authorized project instruction.');expect(call[4]).toContain('Authorized owner instruction.');
+    expect(call[10]).toMatchObject({drafts:[{id:'owned-draft',content:'Previously approved draft.'}],warnings:['One saved history read was unavailable.']});expect(call[12]).toBe('verified-session-token');
+  });
+  it('does not prefetch private context/session before verified identity and chat permission',async()=>{
+    vi.stubEnv('SOURCE_REPORTS_ENABLED','true');
+    for(const denied of [null,profile(['data.document'])]){m.getSessionProfile.mockResolvedValueOnce(denied);expect([401,403]).toContain((await POST(chatRequest({messages:[{role:'user',content:'Write a script.'}],creative:{promptIds:[COLLECTION_ID]}}))).status);}
+    expect(m.loadDraftMemory).not.toHaveBeenCalled();expect(m.layerRead).not.toHaveBeenCalled();expect(m.getSession).not.toHaveBeenCalled();expect(m.brainChat).not.toHaveBeenCalled();
+  });
+  it('keeps a missing owned instruction layer a blocking403 after parallel reads',async()=>{
+    vi.stubEnv('SOURCE_REPORTS_ENABLED','true');m.getSessionProfile.mockResolvedValueOnce(profile(MEMBER));
+    const response=await POST(chatRequest({creative:{promptIds:[COLLECTION_ID]}}));
+    expect(response.status).toBe(403);expect(await response.json()).toEqual({error:'A selected instruction layer is unavailable to your account.'});expect(m.brainChat).not.toHaveBeenCalled();
+  });
+  it('preserves the safe unavailable response when a parallel source session lookup rejects',async()=>{
+    vi.stubEnv('SOURCE_REPORTS_ENABLED','true');m.getSessionProfile.mockResolvedValueOnce(profile(MEMBER));m.getSession.mockRejectedValueOnce(new Error('private auth transport details'));
+    const response=await POST(chatRequest({}));expect(response.status).toBe(502);expect(await response.json()).toEqual({error:'The Brain is temporarily unavailable. Please try again.'});expect(m.brainChat).not.toHaveBeenCalled();
+  });
   it("passes the signed-in profile team and ignores team names supplied by the browser", async () => {
     m.getSessionProfile.mockResolvedValue({
       ...profile(MEMBER),
