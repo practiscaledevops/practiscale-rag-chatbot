@@ -484,7 +484,8 @@ export async function brainChat(
   reportTeam?: string,
   projectFilesOnly?: boolean,
   savedConversation?: boolean,
-  earlierContext?: EarlierChatContext
+  earlierContext?: EarlierChatContext,
+  callSelectionToken?: string
 ): Promise<Response> {
   return fetch(`${BRAIN_URL}/api/v1/chat`, {
     method: "POST",
@@ -516,6 +517,7 @@ export async function brainChat(
       ...(projectFilesOnly ? { projectFilesOnly: true } : {}),
       ...(savedConversation ? { savedConversation: true } : {}),
       ...(earlierContext ? { earlierContext } : {}),
+      ...(callSelectionToken ? {callSelectionToken} : {}),
       ...(creative ? { creative } : {}),
     }),
   });

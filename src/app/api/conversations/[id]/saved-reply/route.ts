@@ -1,6 +1,7 @@
 import {getUser} from '@/lib/auth';
 import {createSupabaseServerClient} from '@/lib/supabase-server';
 import {z} from 'zod';
+import {metadataForAnswer,readMessagesWithMetadata} from '@/lib/response-metadata-server';
 export const runtime='nodejs';export const dynamic='force-dynamic';
 /** Read only the owned conversation's tail. Session RLS remains in force; no
  * Brain/model request, new grant, service-role client or persistence mutation. */
@@ -11,7 +12,7 @@ export async function GET(_req:Request,context:{params:Promise<{id:string}>}){
  const owner=await db.from('conversations').select('id').eq('id',id).eq('user_id',user.id).abortSignal(signal).maybeSingle();
  if(owner.error)return Response.json({error:'Saved reply unavailable'},{status:503});
  if(!owner.data)return Response.json({error:'Not found'},{status:404});
- const result=await db.from('messages').select('id,role,content,created_at').eq('conversation_id',id).order('created_at',{ascending:false}).limit(3).abortSignal(signal);
+ const result=await readMessagesWithMetadata(db,id,{tail:3,signal});
  if(result.error)return Response.json({error:'Saved reply unavailable'},{status:503});
- return Response.json({conversationId:id,messages:(result.data??[]).reverse().map(row=>({id:row.id,role:row.role,content:row.content??'',createdAt:row.created_at}))},{headers:{'Cache-Control':'no-store'}});
+ return Response.json({conversationId:id,messages:(result.data??[]).reverse().map(row=>({id:row.id,role:row.role,content:row.content??'',createdAt:row.created_at,responseMetadata:row.role==='assistant'?metadataForAnswer(row.response_metadata,row.content??''):undefined}))},{headers:{'Cache-Control':'no-store'}});
 }

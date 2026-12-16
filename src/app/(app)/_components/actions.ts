@@ -34,6 +34,7 @@ const InputSchema = z.object({
         content: z.string().max(100_000),
         // When the message was sent (ISO); kept as its created_at.
         createdAt: z.string().max(64).optional(),
+        clientMessageId:z.string().min(1).max(128).optional(),
       })
     )
     .max(2000),
@@ -133,6 +134,7 @@ export async function saveConversationTurn(
     input_tokens: m.role === "user" ? estimateTokens(m.content) : 0,
     output_tokens: m.role === "assistant" ? estimateTokens(m.content) : 0,
     created_at: times[i],
+    ...(m.clientMessageId?{client_message_id:m.clientMessageId}:{}),
   }));
   const error = await replaceConversationMessages(supabase, conversationId, user.id, rows);
   if (error) return { ok: false, error: "save_failed" };

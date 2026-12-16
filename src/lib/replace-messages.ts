@@ -22,6 +22,8 @@ export interface MessageRowInput {
   input_tokens: number;
   output_tokens: number;
   created_at: string;
+  response_metadata?: unknown;
+  client_message_id?:string;
 }
 
 type DbError = { message: string; code?: string };
@@ -60,8 +62,12 @@ export async function replaceConversationMessages(
   const del = await supabase.from("messages").delete().eq("conversation_id", conversationId).eq("user_id", userId);
   if (del.error) return del.error;
   if (rows.length === 0) return null;
-  const ins = await supabase
+  let ins = await supabase
     .from("messages")
-    .insert(rows.map((r) => ({ conversation_id: conversationId, user_id: userId, ...r })));
+    .insert(rows.map(({client_message_id:_logicalId,...r}) => ({ conversation_id: conversationId, user_id: userId, ...r })));
+  // Optional column rollout: legacy pre-RPC schemas can still save answers.
+  if(ins.error&&['42703','PGRST204'].includes(ins.error.code??'')&&/response_metadata/.test(ins.error.message??'')){
+    ins=await supabase.from('messages').insert(rows.map(({response_metadata:_ignored,client_message_id:_logicalId,...r})=>({conversation_id:conversationId,user_id:userId,...r})));
+  }
   return ins.error ?? null;
 }

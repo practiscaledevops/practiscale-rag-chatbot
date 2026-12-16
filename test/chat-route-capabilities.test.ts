@@ -51,7 +51,7 @@ vi.mock("@/lib/supabase-server", () => ({
 vi.mock("@/lib/project-context", () => ({ loadProjectContext: m.loadProjectContext }));
 vi.mock("@/lib/ceo-memory", () => ({ getCeoMemory: m.getCeoMemory }));
 vi.mock("@/lib/audit", () => ({ audit: vi.fn(async () => undefined) }));
-vi.mock("@/lib/models", () => ({ fetchBrainModels: vi.fn(async () => []), isSelectionAllowed: () => true }));
+vi.mock("@/lib/models", async (importOriginal) => ({ ...await importOriginal<typeof import("@/lib/models")>(), fetchBrainModels: vi.fn(async () => []), isSelectionAllowed: () => true }));
 vi.mock("@/lib/settings", async () => {
   const shared = await import("@/lib/attachments-shared");
   return {

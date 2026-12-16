@@ -29,7 +29,7 @@ vi.mock("@/lib/supabase-server", async () => {
 vi.mock("@/lib/project-context", () => ({ loadProjectContext: vi.fn(async () => null) }));
 vi.mock("@/lib/ceo-memory", () => ({ getCeoMemory: vi.fn(async () => "") }));
 vi.mock("@/lib/audit", () => ({ audit: vi.fn(async () => undefined) }));
-vi.mock("@/lib/models", () => ({ fetchBrainModels: vi.fn(async () => []), isSelectionAllowed: () => true }));
+vi.mock("@/lib/models", async (importOriginal) => ({ ...await importOriginal<typeof import("@/lib/models")>(), fetchBrainModels: vi.fn(async () => []), isSelectionAllowed: () => true }));
 vi.mock("@/lib/settings", async () => {
   const shared = await import("@/lib/attachments-shared");
   return {
@@ -77,10 +77,10 @@ function thread() {
  * request's after() work (the server-side save) to completion — so a test can
  * let other saves land while the request is still "streaming".
  */
-async function startTurn(messages: { role: string; content: string }[], answer: string) {
+async function startTurn(messages: { role: string; content: string;createdAt?:string }[], answer: string,events:unknown[]=[]) {
   m.brainChat.mockImplementationOnce(
     async () =>
-      new Response(`0:${JSON.stringify(answer)}\nd:{"finishReason":"stop"}\n`, {
+      new Response(`0:${JSON.stringify(answer)}\n${events.length?'2:'+JSON.stringify(events)+'\n':''}d:{"finishReason":"stop"}\n`, {
         status: 200,
         headers: { "content-type": "text/plain; charset=utf-8" },
       })
@@ -93,13 +93,15 @@ async function startTurn(messages: { role: string; content: string }[], answer: 
     })
   );
   expect(res.status).toBe(200);
+  const wire=await res.text();
+  const assistantMessageId=JSON.parse(wire.match(/^f:(.*)$/m)?.[1]??'{}').messageId;
   const afters = m.afters.splice(0);
-  return async () => {
+  return Object.assign(async () => {
     const work = Promise.all(afters.map((cb) => cb()));
     // captureAndSaveTurn waits 2.5 s for the client's own save first.
     await vi.advanceTimersByTimeAsync(3000);
     await work;
-  };
+  },{assistantMessageId});
 }
 
 /** Post a turn and run its server-side save to completion. */
@@ -149,6 +151,37 @@ afterEach(() => {
 });
 
 describe("POST /api/chat — server-side save of a finished turn", () => {
+  it('saves a bounded receipt with its completed answer when no view remains mounted',async()=>{
+    seed([{role:'user',content:'q1'}]);
+    await (await startTurn([{role:'user',content:'q1'}],'A1',[{type:'generation_receipt',model:'writer',mode:'analysis',sourceReports:[{report:'performance',from:'2026-11-01',through:'2026-11-30'}],apiKey:'never-store',callSelectionToken:'opaque.signed'}]))();
+    const answer=store().messages.find(row=>row.role==='assistant')!;
+    expect(answer.response_metadata).toMatchObject({version:1,receipt:{model:'writer',callSelectionToken:'opaque.signed',sourceReports:[{report:'performance',from:'2026-11-01',through:'2026-11-30'}]}});
+    expect(JSON.stringify(answer.response_metadata)).not.toContain('never-store');
+  });
+  it('annotates an exact client-saved answer without replacing its content or timestamp',async()=>{
+    const userTime=new Date(Date.now()-1000).toISOString();
+    seed([{role:'user',content:'q1'}]);
+    const finish=await startTurn([{role:'user',content:'q1',createdAt:userTime}],'A1',[{type:'generation_receipt',model:'writer'}]);
+    const savedAt=new Date(Date.now()+1).toISOString();
+    store().messages=[{id:'u',conversation_id:CONVERSATION_ID,user_id:USER_ID,role:'user',content:'q1',created_at:userTime},{id:'a',conversation_id:CONVERSATION_ID,user_id:USER_ID,role:'assistant',content:'A1',created_at:savedAt,response_metadata:{version:1,assistantMessageId:finish.assistantMessageId}}];
+    await finish();
+    expect(store().messages[1]).toMatchObject({id:'a',content:'A1',created_at:savedAt,response_metadata:{receipt:{model:'writer'}}});
+  });
+  it('does not attach a completed receipt to a stopped partial or an older identical answer',async()=>{
+    const userTime=new Date(Date.now()-1000).toISOString();
+    for(const [content,date] of [['A',new Date(Date.now()+1).toISOString()],['A1',new Date(Date.now()-500).toISOString()]]){
+      seed([{role:'user',content:'q1'}]);const finish=await startTurn([{role:'user',content:'q1',createdAt:userTime}],'A1',[{type:'generation_receipt',model:'writer'}]);
+      store().messages=[{id:'u',conversation_id:CONVERSATION_ID,user_id:USER_ID,role:'user',content:'q1',created_at:userTime},{id:'a',conversation_id:CONVERSATION_ID,user_id:USER_ID,role:'assistant',content,created_at:date}];
+      await finish();expect(store().messages[1].response_metadata).toBeUndefined();expect(store().messages[1].content).toBe(content);
+    }
+  });
+  it('forwards a signed cohort reference outside prompt text without interpreting it as a grant',async()=>{
+    seed([{role:'user',content:'same calls'}]);
+    m.brainChat.mockResolvedValueOnce(new Response('0:"A"\nd:{"finishReason":"stop"}\n'));
+    const response=await POST(new Request('http://localhost/api/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({messages:[{role:'user',content:'same calls'}],callSelectionToken:'opaque.signed',persistTurn:false})}));
+    expect(response.status).toBe(200);expect(m.brainChat.mock.calls[0].at(-1)).toBe('opaque.signed');
+    expect(JSON.stringify(m.brainChat.mock.calls[0][0])).not.toContain('opaque.signed');
+  });
   it("saves a turn nobody saved (the user navigated away mid-answer)", async () => {
     seed([{ role: "user", content: "q1" }]);
     await sendTurn([{ role: "user", content: "q1" }], "A1");

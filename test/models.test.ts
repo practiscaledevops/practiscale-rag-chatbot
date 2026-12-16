@@ -4,6 +4,8 @@ import {
   filterModelsByPermissions,
   isSelectionAllowed,
   DISABLED_BY_ADMIN_REASON,
+  normalizeCatalog,
+  retiredModelSelectionReason,
   type BrainModel,
   type UserPermissions,
 } from "@/lib/models";
@@ -17,6 +19,24 @@ const CATALOG: BrainModel[] = [
 ];
 
 const ids = (ms: BrainModel[]) => ms.map((m) => m.id);
+
+describe("provider availability and retired selections", () => {
+  it("honors the actual backend nested availability contract", () => {
+    const rows = normalizeCatalog({ models: [
+      { id: "gpt-4o", availability: { status: "unavailable", reason: "no api key" } },
+      { id: "gpt-6.1-sol", availability: { status: "available" } },
+    ] });
+    expect(rows[0]).toMatchObject({ available: false, reason: "no api key" });
+    expect(rows[1].available).toBe(true);
+  });
+  it("cannot reenable observed retired IDs through stale or fallback payloads", () => {
+    expect(normalizeCatalog({ models: [{ id: "gpt-5", available: true, availability: { status: "available" } }] })[0]).toMatchObject({ id: "gpt-5", available: false });
+    expect(retiredModelSelectionReason("gpt-5")).toContain("Choose an enabled model");
+    expect(isSelectionAllowed("gpt-5", {}, true, [])).toBe(false);
+    expect(isSelectionAllowed("gpt-5", {}, false, [])).toBe(false);
+    expect(retiredModelSelectionReason("gpt-5-future")).toBeUndefined();
+  });
+});
 
 describe("filterModelsByPermissions", () => {
   it("returns the full catalog when there are no restrictions", () => {

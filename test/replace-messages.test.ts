@@ -91,4 +91,20 @@ describe("replaceConversationMessages", () => {
     expect(await replaceConversationMessages(db, "c-1", "u-1", [ROW])).toMatchObject({ code: "42501" });
     expect(calls).toHaveLength(1);
   });
+  it('saves answer text on a pre-migration schema without inserting virtual IDs or receipt fields',async()=>{
+    const {replaceConversationMessages}=await import('@/lib/replace-messages');
+    const {db,calls}=client({code:'PGRST202',message:'Could not find replace_conversation_messages'});
+    const original=db.from.bind(db);let inserts=0;
+    (db as any).from=(table:string)=>{
+      const q=original(table) as any;
+      q.insert=(rows:unknown)=>{calls.push({op:'insert:'+table,args:rows});return Promise.resolve({error:inserts++===0?{code:'PGRST204',message:'Could not find response_metadata column'}:null});};
+      return q;
+    };
+    const answer={...ROW,role:'assistant',content:'Saved complete answer',client_message_id:'logical-1',response_metadata:{version:1,receipt:{model:'writer'}}};
+    expect(await replaceConversationMessages(db,'c-1','u-1',[answer])).toBeNull();
+    const writes=calls.filter(call=>call.op==='insert:messages').map(call=>call.args as Record<string,unknown>[]);
+    expect(writes).toHaveLength(2);expect(writes[0][0]).not.toHaveProperty('client_message_id');
+    expect(writes[1][0]).not.toHaveProperty('response_metadata');expect(writes[1][0]).not.toHaveProperty('client_message_id');
+    expect(writes[1][0]).toMatchObject({conversation_id:'c-1',user_id:'u-1',content:'Saved complete answer'});
+  });
 });

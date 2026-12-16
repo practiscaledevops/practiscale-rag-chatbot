@@ -38,7 +38,7 @@ export function prepareChatRequest(
   return {
     id, data: requestData, ...defaults, ...requestBody,
     learningTurnId: userTurn?.id,
-    messages: messages.map(chatMessageFields),
+    messages: messages.map(message=>({...chatMessageFields(message),...(message.id?{clientMessageId:message.id}:{})})),
   };
 }
 

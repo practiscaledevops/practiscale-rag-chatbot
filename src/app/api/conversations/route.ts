@@ -49,6 +49,7 @@ const modelTier = z.enum(["fast", "recommended", "max"]);
 const UNIQUE_VIOLATION = "23505";
 
 const messageInput = z.object({
+  clientMessageId:z.string().min(1).max(128).optional(),
   role: z.enum(["user", "assistant", "system"]),
   content: z.string().max(100_000),
   createdAt: z.unknown().optional().transform(isoOrUndefined),
@@ -194,6 +195,7 @@ async function replaceMessages(
     input_tokens: m.role === "user" ? estimateTokens(m.content) : 0,
     output_tokens: m.role === "assistant" ? estimateTokens(m.content) : 0,
     created_at: times[i],
+    ...(m.clientMessageId?{client_message_id:m.clientMessageId}:{}),
   }));
   return replaceConversationMessages(supabase, conversationId, userId, rows);
 }

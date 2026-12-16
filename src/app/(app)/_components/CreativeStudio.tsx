@@ -5,6 +5,7 @@ import { Modal } from "@/components/Modal";
 import { Button } from "@/components/Button";
 import { type CreativeSettings } from "@/lib/creative";
 import type { UserPrompt } from "./PromptLibrary";
+import {validatedHistoricalMetadata,type ResponseMetadata} from '@/lib/response-metadata';
 
 type Improvement = { improvedPrompt: string; changes: string[]; questions: string[] };
 const field = "w-full rounded-xl border border-border bg-background px-3 py-2 text-sm text-foreground";
@@ -87,7 +88,12 @@ export default function CreativeStudio({ open, onClose, value, onChange, draft, 
   </Modal>;
 }
 
-export function GenerationReceipt({ receipt, answerText }: { receipt: Record<string, unknown>; answerText?: string }) {
+export function SavedGenerationReceipt({metadata,answerText}:{metadata:unknown;answerText:string}){
+ const [verified,setVerified]=useState<{answer:string;metadata:ResponseMetadata}|null>(null);
+ useEffect(()=>{let active=true;void validatedHistoricalMetadata(metadata,answerText).then(value=>{if(active)setVerified(value?{answer:answerText,metadata:value}:null);}).catch(()=>{if(active)setVerified(null);});return()=>{active=false;};},[metadata,answerText]);
+ return verified?.answer===answerText&&verified.metadata.receipt?<GenerationReceipt receipt={verified.metadata.receipt} answerText={answerText} capturedAt={verified.metadata.capturedAt}/>:null;
+}
+export function GenerationReceipt({ receipt, answerText,capturedAt }: { receipt: Record<string, unknown>; answerText?: string;capturedAt?:string }) {
   const words=answerWordCount(receipt.words,answerText);
   if (receipt.mode === "background workflow") return <div role="status" className="mt-3 rounded-xl border border-border p-3 text-sm text-muted-foreground">{receipt.evidenceMode==='saved_scoring'?'Preparing the authorized saved Scoring reports. The answer will use their existing analysis.':'Preparing authorized company records in the saved workflow. The answer will appear after the selected evidence is read and checked.'}</div>;
   const warnings = Array.isArray(receipt.warnings) ? receipt.warnings.filter((s): s is string => typeof s === "string") : [];
@@ -109,13 +115,16 @@ export function GenerationReceipt({ receipt, answerText }: { receipt: Record<str
   const unavailableReports = Array.isArray(receipt.unavailableReports)
     ? receipt.unavailableReports.filter((value): value is string => typeof value === 'string' && value.trim().length > 0) : [];
   return <details className="mt-3 rounded-xl border border-border p-3 text-xs text-muted-foreground">
-    <summary className="cursor-pointer font-medium">Answer details · {words===undefined?'Word count unavailable':words+' words'} · {String(receipt.evidenceDocuments ?? 0)} source documents{sourceReports.length > 0 ? ` · ${sourceReports.length} live Payroll ${sourceReports.length === 1 ? 'report' : 'reports'}` : ''}{typeof receipt.overlapPercent === 'number' ? ` · ${receipt.overlapPercent}% wording overlap` : ''}</summary>
+    <summary className="cursor-pointer font-medium">Answer details · {words===undefined?'Word count unavailable':words+' words'} · {String(receipt.evidenceDocuments ?? 0)} source documents{sourceReports.length > 0 ? ` · ${sourceReports.length} ${capturedAt?'saved':'live'} Payroll ${sourceReports.length === 1 ? 'report' : 'reports'}` : ''}{typeof receipt.overlapPercent === 'number' ? ` · ${receipt.overlapPercent}% wording overlap` : ''}</summary>
     <div className="mt-2 space-y-1">
+      {capturedAt&&<p>Historical answer snapshot · captured <time dateTime={capturedAt}>{capturedAt}</time>. Source checks below describe that saved answer, not a fresh lookup.</p>}
+      {receipt.sourceBasis==='saved_scoring_reports'&&<p>Source basis: existing saved Scoring reports{typeof receipt.savedScoringReportsRead==='number'?` · ${receipt.savedScoringReportsRead} read`:''}.</p>}
+      {Boolean(receipt.sourceProjection)&&typeof receipt.sourceProjection==='object'&&receipt.sourceProjection!==null&&'limitation' in receipt.sourceProjection&&typeof receipt.sourceProjection.limitation==='string'&&<p>{receipt.sourceProjection.limitation}</p>}
       <p>Model: {String(receipt.model)} · Mode: {String(receipt.mode)}</p>
       {selectedModel && actualModel && selectedModel !== actualModel && <p>Selected writer: {selectedModel}; quality repair: {repairModel}.</p>}
       {verificationModel && verificationModel !== actualModel && <p>Verification model: {verificationModel}.</p>}
-      {sourceReports.length > 0 && <section aria-label="Live Payroll reports" className="space-y-2 rounded-lg border border-border p-2">
-        <p className="font-medium">Live Payroll reports · separate from indexed source documents</p>
+      {sourceReports.length > 0 && <section aria-label={capturedAt?'Saved Payroll report checks':'Live Payroll reports'} className="space-y-2 rounded-lg border border-border p-2">
+        <p className="font-medium">{capturedAt?'Saved Payroll report checks':'Live Payroll reports'} · separate from indexed source documents</p>
         <ul className="space-y-2">{sourceReports.map((report, index) => <li key={report.report + ':' + index}>
           <p className="font-medium">{report.report}</p>
           {report.from && report.through && <p>Period: {report.from} through {report.through}</p>}
@@ -128,6 +137,7 @@ export function GenerationReceipt({ receipt, answerText }: { receipt: Record<str
       {receipt.creative === true && <p>Compared with {String(receipt.draftsCompared)} prior draft excerpts ({String(receipt.memoryScope)}). {receipt.revised ? 'Repeated wording was revised before delivery.' : ''} {receipt.targetWords ? `Word target: ${receipt.targetWords}.` : ''} Overlap measures shared five-word phrases, not global originality.</p>}
       <p>Layers: {Array.isArray(receipt.layers) && receipt.layers.length ? receipt.layers.join(' → ') : 'Workspace and project defaults'}. Faithfulness: {String(receipt.faithfulness)}.</p>
       {warnings.map((warning, index) => <p key={index} className="text-warning">{warning}</p>)}
+      {receipt.metadataOmitted===true&&<p>Some receipt details exceeded the saved display limit and were omitted.</p>}
     </div>
   </details>;
 }

@@ -3,6 +3,7 @@ import type { Message } from "@ai-sdk/react";
 import type { ModelTier } from "@/lib/brain";
 import { createSupabaseServerClient } from "@/lib/supabase-server";
 import { ChatView } from "../../_components/ChatView";
+import {metadataForAnswer,readMessagesWithMetadata} from '@/lib/response-metadata-server';
 
 /**
  * An existing conversation, loaded server-side. Both queries run through the
@@ -26,18 +27,17 @@ export default async function ConversationPage({
       .select("id, title, model_tier")
       .eq("id", id)
       .maybeSingle(),
-    supabase
-      .from("messages")
-      .select("id, role, content, created_at")
-      .eq("conversation_id", id)
-      .order("created_at", { ascending: true }),
+    readMessagesWithMetadata(supabase,id),
   ]);
   if (!convo) notFound();
 
-  const initialMessages: Message[] = (rows ?? []).map((r) => ({
-    id: r.id as string,
+  const loaded=(rows??[]).map(r=>({...r,metadata:r.role==='assistant'?metadataForAnswer(r.response_metadata,r.content??''):undefined}));
+  const logicalIds=loaded.map(row=>row.metadata?.assistantMessageId).filter(Boolean);
+  const initialMessages: Message[] = loaded.map((r) => ({
+    id: r.metadata?.assistantMessageId&&logicalIds.filter(id=>id===r.metadata?.assistantMessageId).length===1?r.metadata.assistantMessageId:r.id,
     role: r.role as Message["role"],
     content: (r.content as string) ?? "",
+    responseMetadata:r.metadata,
     // Shown as the bubble timestamp (formatted client-side in the viewer's zone).
     createdAt: r.created_at ? new Date(r.created_at as string) : undefined,
   }));

@@ -126,6 +126,12 @@ function replaceConversationMessages(args: Row): { data: null; error: null } {
   const owner = (store.conversations || []).find((c: Row) => c.id === id)?.user_id ?? DEMO_USER.id;
   const kept = (store.messages || []).filter((r: Row) => r.conversation_id !== id);
   const now = new Date().toISOString();
+  if(args.p_rows&&typeof args.p_rows==='object'&&!Array.isArray(args.p_rows)){
+    const patch=args.p_rows.response_metadata_patch;
+    const matches=(store.messages||[]).filter((r:Row)=>r.conversation_id===id&&r.user_id===owner&&r.role==='assistant'&&r.content===patch?.content&&r.created_at===patch?.created_at&&r.response_metadata?.assistantMessageId===patch?.response_metadata?.assistantMessageId);
+    if(matches.length===1)matches[0].response_metadata=patch.response_metadata;
+    return {data:null,error:null};
+  }
   const rows = (Array.isArray(args.p_rows) ? args.p_rows : []).map((r: Row) => ({
     id: genId(),
     conversation_id: id,
@@ -136,6 +142,7 @@ function replaceConversationMessages(args: Row): { data: null; error: null } {
     input_tokens: r.input_tokens ?? 0,
     output_tokens: r.output_tokens ?? 0,
     created_at: r.created_at ?? now,
+    ...(r.response_metadata?{response_metadata:r.response_metadata}:{}),
   }));
   store.messages = [...kept, ...rows];
   return { data: null, error: null };

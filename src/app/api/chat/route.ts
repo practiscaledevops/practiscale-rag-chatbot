@@ -1,3 +1,5 @@
+import {metadataFromEvents,metadataForAnswer} from '@/lib/response-metadata-server';
+import {withAssistantStreamIdentity} from '@/lib/assistant-stream-identity';
 // POST /api/chat — the chatbot's own endpoint.
 //
 // Forwards the conversation to the Brain's grounded, scoped /api/v1/chat and
@@ -44,7 +46,7 @@ import { accessFromProfile, allowedSourceTypes, effectiveCapabilities, SENSITIVE
 import { getCeoMemory } from "@/lib/ceo-memory";
 import { loadProjectContext } from "@/lib/project-context";
 import { audit } from "@/lib/audit";
-import { fetchBrainModels, isSelectionAllowed } from "@/lib/models";
+import { fetchBrainModels, isSelectionAllowed, retiredModelSelectionReason } from "@/lib/models";
 import { CHAT_LIMIT_BOUNDS, loadWorkspaceSettings } from "@/lib/settings";
 import { OUTPUT_TYPES, type OutputType } from "@/lib/output-types";
 import { meterStreamAndRecord, type UsageContext } from "@/lib/usage";
@@ -82,6 +84,7 @@ const OUTPUT_TYPE_IDS = OUTPUT_TYPES.map((o) => o.id) as [OutputType, ...OutputT
 // the Brain on the scoped key. Only role, content, and valid send times are
 // forwarded upstream.
 const chatMessageSchema = z.object({
+  clientMessageId:z.string().min(1).max(128).optional(),
   role: z.enum(["user", "assistant", "system"]),
   content: z.string().max(100_000),
   // When the message was sent (useChat's createdAt, ISO). Kept as the row's
@@ -90,6 +93,7 @@ const chatMessageSchema = z.object({
 });
 
 const chatBodySchema = z.object({
+  callSelectionToken:z.string().min(1).max(8192).optional(),
   messages: z.array(chatMessageSchema).min(1).max(2000),
   tier: z.string().trim().max(64).optional(),
   model: z.string().trim().max(200).optional(),
@@ -254,11 +258,15 @@ async function claimThread(supabase: ServerSupabase, conversationId: string, ver
 async function captureAndSaveTurn(
   stream: ReadableStream<Uint8Array>,
   conversation: OwnedConversation,
-  priorMessages: { role: string; content: string; createdAt?: string }[],
-  userId: string
+  priorMessages: { role: string; content: string; createdAt?: string;clientMessageId?:string }[],
+  userId: string,
+  attemptStartedAt: number
 ): Promise<void> {
   const conversationId = conversation.id;
   let text = "";
+  const metadataEvents:unknown[]=[];
+  let completed=false;
+  let assistantMessageId:string|undefined;
   try {
     const reader = stream.getReader();
     const dec = new TextDecoder();
@@ -274,6 +282,15 @@ async function captureAndSaveTurn(
         if (line.startsWith("0:")) {
           try { const d = JSON.parse(line.slice(2)); if (typeof d === "string") text += d; } catch { /* skip */ }
         }
+        if(line.startsWith('2:'))try{
+          const events=JSON.parse(line.slice(2));
+          if(Array.isArray(events))for(const event of events)if(event&&['generation_receipt','report_error'].includes(event.type)){
+            const previous=metadataEvents.findIndex((row:any)=>row.type===event.type);
+            if(previous>=0)metadataEvents.splice(previous,1);metadataEvents.push(event);
+          }
+        }catch{/* Non-receipt data remains transient. */}
+        if(line.startsWith('d:'))try{completed=JSON.parse(line.slice(2)).finishReason==='stop';}catch{/* No complete receipt. */}
+        if(line.startsWith('f:'))try{const id=JSON.parse(line.slice(2)).messageId;if(typeof id==='string'&&id.length<=128)assistantMessageId=id;}catch{/* SDK rejects malformed upstream identities too. */}
         nl = buf.indexOf("\n");
       }
     }
@@ -281,6 +298,7 @@ async function captureAndSaveTurn(
     return;
   }
   if (!text.trim()) return;
+  const responseMetadata=completed?metadataFromEvents(metadataEvents,text,undefined,assistantMessageId):undefined;
   // Let the client's own save (onFinish) land first in the normal case.
   await new Promise((r) => setTimeout(r, 2500));
   try {
@@ -305,12 +323,22 @@ async function captureAndSaveTurn(
     if (idx >= 0) {
       const prev = previousTurnIndex(roles, idx);
       const ids = prev >= 0 ? [stored[idx].id, stored[prev].id] : [stored[idx].id];
-      const { data: contentRows } = await supabase.from("messages").select("id, content").in("id", ids);
+      const { data: contentRows } = await supabase.from("messages").select("id, content, created_at").in("id", ids);
       const content = new Map(
         ((contentRows ?? []) as { id: string; content: string | null }[]).map((r) => [r.id, r.content])
       );
       const rows: StoredTurnRow[] = stored.map((r) => ({ role: r.role, content: content.get(r.id) ?? null }));
-      if (turnAlreadySaved(rows, priorMessages, text)) return;
+      if (turnAlreadySaved(rows, priorMessages, text)) {
+        const saved=contentRows?.find(row=>row.id===stored[idx].id);
+        const preceding=prev>=0?contentRows?.find(row=>row.id===stored[prev].id):undefined;
+        const user=[...priorMessages].reverse().find(row=>row.role==='user');
+        // Never annotate a stopped partial, another attempt, or an ambiguous
+        // old identical answer. Exact text/time guards complement owned RLS.
+        if(responseMetadata&&saved&&metadataForAnswer(responseMetadata,saved.content??'')&&Date.parse(saved.created_at)>=attemptStartedAt&&user?.createdAt&&preceding?.content===user.content&&Date.parse(preceding.created_at)===Date.parse(user.createdAt)){
+          await supabase.rpc('replace_conversation_messages',{p_conversation_id:conversationId,p_rows:{response_metadata_patch:{content:text,created_at:saved.created_at,response_metadata:responseMetadata}}});
+        }
+        return;
+      }
     }
     // Write only if nothing was saved to this thread since this request
     // started. A later save means someone else owns the thread: the client's
@@ -336,7 +364,7 @@ async function captureAndSaveTurn(
       if (!version || currentErr || !storedLeadsTo((current ?? []) as StoredTurnRow[], priorMessages)) return;
       if (!(await claimThread(supabase, conversationId, version))) return;
     }
-    const all = [...priorMessages, { role: "assistant", content: text }];
+    const all = [...priorMessages, { role: "assistant", content: text,clientMessageId:assistantMessageId }];
     const times = rowTimestamps(all as { createdAt?: unknown }[]);
     const rows = all.map((m, i) => ({
       role: m.role,
@@ -345,6 +373,8 @@ async function captureAndSaveTurn(
       input_tokens: 0,
       output_tokens: 0,
       created_at: times[i],
+      ...(i===all.length-1&&responseMetadata?{response_metadata:responseMetadata}:{}),
+      ...(m.clientMessageId?{client_message_id:m.clientMessageId}:{}),
     }));
     // One step (lib/replace-messages): a concurrent client save can't interleave.
     if (await replaceConversationMessages(supabase, conversationId, userId, rows)) return;
@@ -355,6 +385,7 @@ async function captureAndSaveTurn(
 }
 
 export async function POST(req: Request) {
+  const attemptStartedAt=Date.now();
   // DEMO MODE: don't call the Brain or meter — stream a canned grounded answer.
   if (isDemo()) {
     const body = await req.json().catch(() => ({}));
@@ -394,8 +425,8 @@ export async function POST(req: Request) {
     // Save the finished answer server-side like the real path does, so a chat
     // that finishes in the background (navigated away, queued turns) is kept.
     if (!demoConversation || !prior.success || !demo.body) return demo;
-    const [demoClient, demoText] = demo.body.tee();
-    after(() => captureAndSaveTurn(demoText, demoConversation, prior.data, DEMO_USER_ID));
+    const [demoClient, demoText] = withAssistantStreamIdentity(demo.body).tee();
+    after(() => captureAndSaveTurn(demoText, demoConversation, prior.data, DEMO_USER_ID,attemptStartedAt));
     return new Response(demoClient, { status: demo.status, headers: demo.headers });
   }
 
@@ -433,7 +464,7 @@ export async function POST(req: Request) {
   // Forward only the sanitized turns upstream.
   const safeMessages = parsed.data.messages;
   // Keep the full transcript for persistence and send a smaller model window.
-  const { messages: brainMessages, earlierContext } = fitChatContext(safeMessages);
+  const { messages: brainMessages, earlierContext } = fitChatContext(safeMessages.map(({role,content,createdAt})=>({role,content,createdAt})));
   if (brainMessages.length === 0) {
     return Response.json({ error: "Invalid request", detail: "No messages to send." }, { status: 400 });
   }
@@ -458,6 +489,8 @@ export async function POST(req: Request) {
   ]);
   const conversationId = owned?.id ?? null;
   const selection: ModelSelection = requestedSelection || settings.defaultModel || "gpt-6.1-sol";
+  const retiredReason = retiredModelSelectionReason(selection);
+  if (retiredReason) return Response.json({ error: retiredReason, code: "MODEL_RETIRED", model: selection }, { status: 409 });
   const allowed = isSelectionAllowed(
     selection,
     profile.permissions,
@@ -641,7 +674,8 @@ export async function POST(req: Request) {
     profile.team?.name,
     combinedAttachments.length === 1 && !attachments?.length && projectFiles.length > 0,
     savedConversation,
-    earlierContext
+    earlierContext,
+    parsed.data.callSelectionToken
     );
   } catch (error) {
     if (requestSignal.aborted) return new Response(null, { status: 499 });
@@ -668,7 +702,7 @@ export async function POST(req: Request) {
   //    delayed by metering); `meterStream` is a fully independent copy we drain
   //    server-side to read the finish-part token usage. Reading one branch never
   //    blocks the other, so the client is never held up.
-  const [clientStream, forServer] = upstream.body.tee();
+  const [clientStream, forServer] = withAssistantStreamIdentity(upstream.body).tee();
   const [meterStream, textStream] = forServer.tee();
 
   const { model: resolvedModel, provider } = brainModelHeaders(upstream);
@@ -688,7 +722,7 @@ export async function POST(req: Request) {
   // delaying the response; meterStreamAndRecord never throws.
   after(() => meterStreamAndRecord(meterStream, ctx));
   // Persist the completed answer server-side so it survives client navigation.
-  if (owned && parsed.data.persistTurn !== false) after(() => captureAndSaveTurn(textStream, owned, safeMessages, profile.userId));
+  if (owned && parsed.data.persistTurn !== false) after(() => captureAndSaveTurn(textStream, owned, safeMessages, profile.userId,attemptStartedAt));
   else after(() => { void textStream.cancel().catch(() => {}); });
 
   // Pass the Brain's data-stream response straight through to the client.

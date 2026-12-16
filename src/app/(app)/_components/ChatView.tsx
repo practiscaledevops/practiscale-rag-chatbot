@@ -1,6 +1,7 @@
 "use client";
 import {recoverSavedReply,recoveryTarget,type RecoveryTarget} from '@/lib/saved-reply-recovery';
 import {sourceFailureRetry} from '@/lib/source-failure-retry';
+import {latestCallSelectionToken} from '@/lib/response-metadata';
 import { visibleAnswerText } from "@/lib/answer-display";
 import {canRefreshHourlyAppointments} from '@/lib/report-actions';
 import { readResearchRuns, researchRunsForStorage, visibleResearchRuns, researchStorageKey, researchOriginMatches, upsertResearchResult, type ResearchRun } from '@/lib/research-runs';
@@ -20,7 +21,7 @@ import { z } from "zod";
 import { creativeSettingsSchema, DEFAULT_CREATIVE, type CreativeSettings } from "@/lib/creative";
 import { useLiveCallReport, liveCallReportLabel } from "@/lib/use-live-call-report";
 import { savedCallReportQuery, callReportHistory } from "@/lib/saved-call-report";
-import { GenerationReceipt } from "./CreativeStudio";
+import { GenerationReceipt,SavedGenerationReceipt } from "./CreativeStudio";
 const CreativeStudio = dynamic(() => import("./CreativeStudio"));
 import {
   AlertTriangle,
@@ -683,6 +684,7 @@ export function ChatView({
     try{localStorage.setItem(researchScope,JSON.stringify(researchRunsForStorage(audits,userId,chatId)));}catch{/* storage unavailable */}
   },[audits,userId,chatId,researchScope,loadedResearchScope]);
 
+  const [cohortReference,setCohortReference]=useState<{chatId:string;token?:string}>(()=>({chatId,token:latestCallSelectionToken(initialMessages??[])}));
   const chatBody = useMemo(
     () => ({
       model: selection.value,
@@ -692,9 +694,10 @@ export function ChatView({
       outputType,
       creative: creativeSettings,
       ...scopeBody,
+      ...(cohortReference.chatId===chatId&&cohortReference.token?{callSelectionToken:cohortReference.token}:{}),
       ...(timeZone ? { timeZone } : {}),
     }),
-    [selection.value, mode, activeConversationId, scopeBody, outputType, timeZone, creativeSettings]
+    [selection.value, mode, activeConversationId, scopeBody, outputType, timeZone, creativeSettings,cohortReference,chatId]
   );
 
   // The chat's key for useChat's cache and the session store (lib/chat-sessions):
@@ -777,6 +780,10 @@ export function ChatView({
     const events = (data ?? []) as unknown as Record<string, unknown>[];
     return [...events].reverse().find(e => e && e.type === "generation_receipt") ?? null;
   }, [data]);
+  useEffect(()=>{
+    const token=generationReceipt?.callSelectionToken;
+    if(typeof token==='string'&&token.length>0&&token.length<=8192)setCohortReference(previous=>previous.chatId===chatId&&previous.token===token?previous:{chatId,token});
+  },[generationReceipt,chatId]);
   // `busy` for callbacks that must not go stale: compaction must never splice a
   // summary into a list while an answer streams (useChat's next chunk would
   // drop it). Declared before the status effect below so it's current there.
@@ -1051,6 +1058,7 @@ export function ChatView({
       role: m.role as "user" | "assistant" | "system",
       content: fullContent(m),
       createdAt: isoOrUndefined(m.createdAt),
+      clientMessageId:m.id,
     }));
     try {
       const response = await fetch("/api/conversations", {
@@ -2537,6 +2545,7 @@ export function ChatView({
                             {idx === lastIndex && !busy && generationReceipt && (
                               <GenerationReceipt receipt={generationReceipt} answerText={text} />
                             )}
+                            {!(idx===lastIndex&&!busy&&generationReceipt)&&!busy&&displayedContent(m)===m.content&&<SavedGenerationReceipt metadata={(m as Message&{responseMetadata?:unknown}).responseMetadata} answerText={m.content}/>}
                           </div>
                         </article>
                       </li>

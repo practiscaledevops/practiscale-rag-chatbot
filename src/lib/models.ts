@@ -12,6 +12,13 @@
 const BRAIN_URL = resolveBrainUrl();
 const BRAIN_KEY = process.env.BRAIN_API_KEY ?? "";
 
+/** Exact provider-observed retirement; never reinterpret old receipt IDs. */
+export function retiredModelSelectionReason(id: string): string | undefined {
+  return id.trim().toLowerCase() === "gpt-5"
+    ? "GPT-5 is unavailable: the provider reports this model is deprecated. Choose an enabled model to continue; your conversation is preserved."
+    : undefined;
+}
+
 /**
  * The Brain's base URL. Defaults to the local dev Brain, but in production a
  * missing BRAIN_API_URL is a deployment mistake (every Brain call would silently
@@ -85,7 +92,7 @@ const FALLBACK_MODELS: ReadonlyArray<BrainModel> = [
   { id: "claude-3-5-haiku", provider: "anthropic", label: "Claude Haiku", tier: "fast", available: false, reason: "fallback catalog" },
   { id: "gpt-4o", provider: "openai", label: "GPT-4o", tier: "recommended", available: false, reason: "fallback catalog" },
   { id: "gpt-4o-mini", provider: "openai", label: "GPT-4o mini", tier: "fast", available: false, reason: "fallback catalog" },
-  { id: "gpt-5", provider: "openai", label: "GPT-5", tier: "max", available: false, reason: "fallback catalog" },
+  { id: "gpt-5", provider: "openai", label: "GPT-5", available: false, reason: retiredModelSelectionReason("gpt-5") },
 ];
 
 /** Coerce an unknown value to a trimmed string, or "" — defensive JSON reading. */
@@ -119,8 +126,11 @@ function normalizeModel(raw: unknown, providerHint?: string): BrainModel | null 
   const label = str(r.label ?? r.name ?? r.displayName) || id;
   const tier = r.tier != null ? str(r.tier) : undefined;
   // Default to available unless the Brain explicitly says false.
-  const available = r.available === false ? false : Boolean(r.available ?? true);
-  const reason = r.reason != null ? str(r.reason) : undefined;
+  const lifecycleReason = retiredModelSelectionReason(id);
+  const availability = r.availability && typeof r.availability === "object"
+    ? r.availability as Record<string, unknown> : null;
+  const available = !lifecycleReason && availability?.status !== "unavailable" && r.available !== false;
+  const reason = lifecycleReason || (availability?.reason != null ? str(availability.reason) : r.reason != null ? str(r.reason) : undefined);
 
   return { id, provider, label, tier: tier || undefined, available, reason: reason || undefined };
 }
@@ -131,7 +141,7 @@ function normalizeModel(raw: unknown, providerHint?: string): BrainModel | null 
  *   • [ … ]  (bare array)
  *   • { anthropic: [ … ], openai: [ … ] }  (grouped by provider)
  */
-function normalizeCatalog(payload: unknown): BrainModel[] {
+export function normalizeCatalog(payload: unknown): BrainModel[] {
   const out: BrainModel[] = [];
 
   const pushArray = (arr: unknown, providerHint?: string) => {
@@ -304,6 +314,7 @@ export function isSelectionAllowed(
 ): boolean {
   const sel = selection.trim().toLowerCase();
   if (!sel) return false;
+  if (retiredModelSelectionReason(sel)) return false;
 
   // Workspace denylist first: broader than any per-user grant.
   const disabled = new Set(disabledModels.map((id) => id.trim().toLowerCase()));

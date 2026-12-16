@@ -1,5 +1,6 @@
 import {isoOrUndefined} from './message-times';
-export type RecoveryMessage={id:string;role:string;content:string;createdAt?:unknown};
+import type {ResponseMetadata} from './response-metadata';
+export type RecoveryMessage={id:string;role:string;content:string;createdAt?:unknown;responseMetadata?:ResponseMetadata};
 export type RecoveryTarget={chatId:string;conversationId:string;userId:string;userContent:string;userTime:string;epoch:number;attemptStartedAt:number};
 export type SavedReplySnapshot={conversationId:string;messages:RecoveryMessage[]};
 export type RecoveryCurrent={chatId:string;conversationId:string|null;epoch:number;blocked:boolean;messages:RecoveryMessage[]};
@@ -20,7 +21,7 @@ export function recoveredReply<T extends RecoveryMessage>(target:RecoveryTarget,
  if(!savedTime||Math.abs(Date.parse(savedTime)-Date.parse(target.userTime))>1||!answerTime||Date.parse(answerTime)<Date.parse(savedTime)||Date.parse(answerTime)<target.attemptStartedAt)return null;
  const partial=messages[index+1];
  if(partial?.content&&!last.content.startsWith(partial.content))return null;
- const answer={...(partial??{}),id:partial?.id??last.id,role:'assistant',content:last.content,createdAt:partial?.createdAt??new Date(answerTime)} as T;
+ const answer={...(partial??{}),id:last.responseMetadata?.assistantMessageId??partial?.id??last.id,role:'assistant',content:last.content,createdAt:partial?.createdAt??new Date(answerTime),responseMetadata:last.responseMetadata} as T;
  return [...messages.slice(0,index+1),answer];
 }
 /** Five GETs at most, no model POST/reload. A change/Stop/abort invalidates every
