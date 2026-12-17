@@ -2045,6 +2045,13 @@ export function ChatView({
     ? !busy && !compacting && promptEdit.text.trim().length > 0
     : (input.trim().length > 0 || attachReadyCount > 0) && !attachUploading && !compacting && pendingSend === null;
   const editingPromptIndex = promptEdit ? messages.findIndex((message) => message.id === promptEdit.id) : -1;
+  const latestScripts = useMemo(() => {
+    const end = editingPromptIndex >= 0 ? editingPromptIndex : messages.length - (busy ? 1 : 0);
+    for (let i = end - 1; i >= 0; i--) {
+      const item = messages[i];
+      if (item.role === 'assistant' && /^### Spoken script\s*$/im.test(item.content)) return item.id;
+    }
+  }, [messages, editingPromptIndex, busy]);
 
   // --- Deep research (toggles the "Deep analysis" preset) -----------------
   const deepOption = useMemo(() => options.find((o) => o.value === "deep" && o.available) ?? null, [options]);
@@ -2226,7 +2233,10 @@ export function ChatView({
           </div>)}
         </div>,agentsSidebarTarget)}
       <div className="flex h-full min-w-0 flex-1 flex-col bg-background">
-      {canDeepAudit&&<SavedAnalyses key={researchScope} runs={audits.filter(run=>run.userId===userId&&run.conversationId===chatId)} onAttach={job=>{
+      {canDeepAudit&&<SavedAnalyses key={researchScope} onShowScripts={latestScripts ? () => {
+        stickRef.current=false;
+        requestAnimationFrame(()=>scrollRef.current?.querySelector<HTMLElement>('[data-latest-scripts]')?.scrollIntoView({block:'start'}));
+      } : undefined} runs={audits.filter(run=>run.userId===userId&&run.conversationId===chatId)} onAttach={job=>{
         const turns=messagesRef.current.filter(message=>message.role==='user');
         const origin=turns.at(-1)??{id:crypto.randomUUID(),role:'user' as const,content:'Continue saved analysis: '+job.title};
         if(!turns.length){const next=[...messagesRef.current,origin];messagesRef.current=next;setMessages(next);void persistMessages(next);}
@@ -2413,7 +2423,7 @@ export function ChatView({
                     const approved = approvedIds.has(m.id);
                     return (
                       <li key={m.id}>
-                        <article aria-label="AI Brain answer" className="group min-w-0">
+                        <article aria-label="AI Brain answer" data-latest-scripts={latestScripts===m.id?'true':undefined} className="group min-w-0">
                           <div className="mb-3 flex items-center gap-2.5 sm:mb-4">
                             <OrbAvatar size={27} active={streamingThis} className="shrink-0" />
                             <span className="text-[13px] font-semibold tracking-tight text-foreground">AI Brain</span>

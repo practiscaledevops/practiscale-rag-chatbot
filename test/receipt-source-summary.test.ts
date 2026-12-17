@@ -5,6 +5,12 @@ import {receiptSourceSummary} from '@/lib/receipt-source-summary';
 import {sanitizeResponseReceipt} from '@/lib/response-metadata';
 import {GenerationReceipt} from '@/app/(app)/_components/CreativeStudio';
 const render=(receipt:Record<string,unknown>,capturedAt?:string)=>renderToStaticMarkup(createElement(GenerationReceipt,{receipt,answerText:'A complete useful answer.',capturedAt}));
+it('distinguishes drafting and conversation recall from external lookups',()=>{
+ expect(render({sourceBasis:'conversation_draft',evidenceDocuments:0})).toContain('Draft from this chat');
+ expect(render({sourceBasis:'creative_brief',evidenceDocuments:0})).toContain('Original work from your brief');
+ expect(render({sourceBasis:'conversation_draft',evidenceDocuments:2})).toContain('2 source documents');
+ expect(render({evidenceDocuments:0})).toContain('0 source documents');
+});
 it('keeps the writing method separate from the actual reference versions on live and saved answers',()=>{
  const receipt={writingFramework:{ref:'CON-016',version:1},sourceGuides:[
   {ref:'GRO-001',version:2,content:'private'},{ref:'GRO-002',version:1},

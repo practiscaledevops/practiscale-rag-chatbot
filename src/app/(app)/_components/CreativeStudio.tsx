@@ -108,7 +108,9 @@ export function GenerationReceipt({ receipt, answerText,capturedAt }: { receipt:
   const sourceSummary=receiptSourceSummary(receipt,Boolean(capturedAt));
   const serverMs=responseTimeMs(receipt.timing);
   const wordLabel=words===undefined?'Word count unavailable':words===1?'1 word':words+' words';
-  const documentLabel=receipt.evidenceDocuments===1?'1 source document':String(receipt.evidenceDocuments ?? 0)+' source documents';
+  const documentLabel=receipt.evidenceDocuments===0&&receipt.sourceBasis==='conversation_draft'?'Draft from this chat'
+    :receipt.evidenceDocuments===0&&receipt.sourceBasis==='creative_brief'?'Original work from your brief'
+    :receipt.evidenceDocuments===1?'1 source document':String(receipt.evidenceDocuments ?? 0)+' source documents';
   if(receipt.mode==='Report explanation'&&receipt.model==='none'&&receipt.evidenceDocuments===0){
     return <div role="note" aria-label="Answer source summary" className="mt-3 break-words text-xs text-muted-foreground">
       Previous comparison · Counting rules only · No new records read
