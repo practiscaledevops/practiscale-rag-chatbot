@@ -1,4 +1,5 @@
 import {fallbackReceipt} from './fallback-receipt';
+import {sourceGuideVersions} from './response-metadata';
 
 /** Presentation of explicit receipt fields only, never an access/verification
  * decision or a count inferred from retrieved documents/chunks. */
@@ -20,6 +21,11 @@ export function receiptSourceSummary(receipt:Record<string,unknown>,historical=f
   .filter(role=>recovery[role]).map(role=>role+' '+recovery[role]).join(', '));
  if(typeof framework?.ref==='string'&&/^[A-Z]{2,8}-\d{3,6}$/.test(framework.ref)&&(count(framework.version)??0)>0){
   parts.push('writing framework '+framework.ref+' v'+String(framework.version));
+ }
+ const guides=sourceGuideVersions(receipt.sourceGuides).filter(g=>g.ref!==framework?.ref);
+ if(guides.length){
+  const shown=guides.slice(0,3).map(g=>g.ref+' v'+g.version).join(', ');
+  parts.push('reference material '+shown+(guides.length>3?' +'+(guides.length-3)+' more':''));
  }
  if(basis==='saved_scoring_reports'){
   const read=count(receipt.savedScoringReportsRead)??count(coverage?.reportsRead),selected=count(coverage?.selectedCalls);

@@ -2,8 +2,18 @@ import {expect,it} from 'vitest';
 import {createElement} from 'react';
 import {renderToStaticMarkup} from 'react-dom/server';
 import {receiptSourceSummary} from '@/lib/receipt-source-summary';
+import {sanitizeResponseReceipt} from '@/lib/response-metadata';
 import {GenerationReceipt} from '@/app/(app)/_components/CreativeStudio';
 const render=(receipt:Record<string,unknown>,capturedAt?:string)=>renderToStaticMarkup(createElement(GenerationReceipt,{receipt,answerText:'A complete useful answer.',capturedAt}));
+it('keeps the writing method separate from the actual reference versions on live and saved answers',()=>{
+ const receipt={writingFramework:{ref:'CON-016',version:1},sourceGuides:[
+  {ref:'GRO-001',version:2,content:'private'},{ref:'GRO-002',version:1},
+  {ref:'GRO-001',version:3},{ref:'PI-001',version:1},{ref:'GEN-022',version:2},
+  {ref:'invalid',version:2},{ref:'GEN-009',version:-1}]};
+ const stored=sanitizeResponseReceipt(receipt)!;
+ expect(JSON.stringify(stored)).not.toMatch(/private|invalid|GEN-009/);
+ for(const r of [receipt,stored])expect(render(r)).toContain('writing framework CON-016 v1 · reference material GRO-001 v2, GRO-002 v1, PI-001 v1 +1 more');
+});
 it('shows an explicit Scoring count, selection and omitted-section caveat without deriving calls from chunks',()=>{
  const receipt={model:'writer',sourceBasis:'saved_scoring_reports',savedScoringReportsRead:10,evidenceDocuments:2,evidenceChunks:300,callSelectionMode:'same_membership_current_facts',sourceProjection:{omittedSections:12},callSelectionToken:'private.signed-token',callIds:['12345678-1111-4111-8111-111111111111']};
  expect(receiptSourceSummary(receipt)).toBe('Sources: 10 saved Scoring reports read · same calls, data rechecked · some report sections omitted');

@@ -20,6 +20,17 @@ export function responseTimeMs(input:unknown){
  const timing=answerTiming(input);
  return timing?timing.accessMs+timing.totalMs:null;
 }
+/** Display identifiers from the server only. Drop pasted descriptions, private
+ * metadata, duplicate refs and any malformed versions on both live and saved turns. */
+export function sourceGuideVersions(value:unknown){
+ const guides=new Map<string,{ref:string;version:number}>();
+ if(Array.isArray(value))for(const item of value.slice(0,32)){
+  if(!object(item)||typeof item.ref!=='string'||!/^(?:[A-Z]{2,8}-){1,2}\d{3,6}$/.test(item.ref)
+    ||typeof item.version!=='number'||!Number.isSafeInteger(item.version)||item.version<1||guides.has(item.ref))continue;
+  guides.set(item.ref,{ref:item.ref,version:item.version});
+ }
+ return [...guides.values()];
+}
 export function sanitizeResponseReceipt(raw:unknown):Record<string,unknown>|undefined{
  if(!object(raw))return;
  const out:Record<string,unknown>={};
@@ -61,6 +72,8 @@ export function sanitizeResponseReceipt(raw:unknown):Record<string,unknown>|unde
  // Preserve signed follow-up context first when a receipt is near the size limit.
  const timing=answerTiming(raw.timing);
  if(timing&&new TextEncoder().encode(JSON.stringify({...out,timing})).length<=MAX_BYTES-500)out.timing=timing;
+ const sourceGuides=sourceGuideVersions(raw.sourceGuides);
+ if(sourceGuides.length&&new TextEncoder().encode(JSON.stringify({...out,sourceGuides})).length<=MAX_BYTES-500)out.sourceGuides=sourceGuides;
  if(!Object.keys(out).length||new TextEncoder().encode(JSON.stringify(out)).length>MAX_BYTES-500)return;
  return out;
 }
