@@ -2,7 +2,18 @@ import {it,expect} from 'vitest';
 import {createElement} from 'react';
 import {renderToStaticMarkup} from 'react-dom/server';
 import {latestAnswerStatus,liveVerifiedScripts} from '@/lib/answer-status';
-import {StreamingSeriesProgress} from '@/components/AnswerProgress';
+import {StreamingSeriesProgress,VerifiedScriptProgress} from '@/components/AnswerProgress';
+it('enables navigation as soon as a later script passes and clears it on a new turn',()=>{
+ const render=(numbers:number[],total=4)=>renderToStaticMarkup(createElement(VerifiedScriptProgress,{
+   ready:numbers.map(number=>({number,total,text:'copy'})),onSelect:()=>{},
+ }));
+ expect(render([])).toBe('');
+ expect(render([3])).toContain('Read verified script 3');
+ expect(render([3])).toMatch(/disabled="" aria-label="Script 1 pending"/);
+ expect(render([3,1])).toContain('2 of 4 verified');
+ expect(render([3,1,4,2])).toContain('Saving in order');
+ expect(render([3,1,2,10,12,13,7],90).match(/<button /g)).toHaveLength(6);
+});
 it('keeps verified scripts in arrival order without duplicating, renumbering or carrying over previous turns',()=>{
  const item=(number:number)=>({type:'verified_script',number,total:3,text:'## Script '+number+' — Title\n\nSpoken copy'});
  const stream=[item(3),{type:'heartbeat'},item(2),{...item(3),text:item(3).text+' changed'},item(1)];

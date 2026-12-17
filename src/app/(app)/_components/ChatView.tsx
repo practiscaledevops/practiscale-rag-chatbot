@@ -14,7 +14,7 @@ import {isHistoricalAudit,isCallResearchJob} from '@/lib/historical-audit';
 import {HistoricalAuditDialog} from './HistoricalAuditDialog';
 
 
-import { AnswerProgress,StreamingSeriesProgress } from "@/components/AnswerProgress";
+import { AnswerProgress,StreamingSeriesProgress,VerifiedScriptProgress } from "@/components/AnswerProgress";
 import {latestAnswerStatus,liveVerifiedScripts} from '@/lib/answer-status';
 import { useChat, type Message } from "@ai-sdk/react";
 import { memo, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
@@ -1272,6 +1272,7 @@ export function ChatView({
   // --- Auto-scroll (only when the user is already near the bottom) --------
   const scrollRef = useRef<HTMLDivElement>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
+  const scriptListRef = useRef<HTMLDivElement>(null);
   const jobProgressRef = useRef<HTMLElement>(null);
   const stickRef = useRef(true);
   // `atBottom` mirrors stickRef as state, so the "Jump to latest" pill can show
@@ -2614,10 +2615,11 @@ export function ChatView({
                           <span className="text-[13px] font-semibold tracking-tight">AI Brain</span>
                           <span className="text-xs text-muted-foreground">Showing scripts as they pass review</span>
                         </div>
-                        <div className="divide-y divide-border">
+                        <div className="divide-y divide-border" ref={scriptListRef}>
                           {activity.verifiedScripts.map(script=>(
                             <section key={script.number} aria-label={`Verified script ${script.number} of ${script.total}`}
-                              className="py-6 first:pt-0 last:pb-0">
+                              data-script-number={script.number} tabIndex={-1}
+                              className="scroll-mt-4 py-6 first:pt-0 last:pb-0 focus-visible:outline-accent">
                               <div className="mb-3 inline-flex items-center gap-1.5 rounded-full bg-accent/10 px-2.5 py-1 text-xs font-medium text-foreground">
                                 <Check size={14} className="text-accent" aria-hidden />
                                 Verified · Script {script.number} of {script.total}
@@ -2628,9 +2630,13 @@ export function ChatView({
                             </section>
                           ))}
                         </div>
-                        <p role="status" aria-live="polite" aria-label="Script series progress" className="mt-4 text-sm text-muted-foreground">
-                          {activity.verifiedScripts.length} of {activity.verifiedScripts[0].total} verified · {activity.verifiedScripts.length===activity.verifiedScripts[0].total?"Saving in order…":"Working on the remaining scripts…"}
-                        </p>
+                        <VerifiedScriptProgress ready={activity.verifiedScripts} onSelect={number=>{
+                          const section=scriptListRef.current?.querySelector<HTMLElement>(`section[data-script-number="${number}"]`);
+                          if(!section)return;
+                          stickRef.current=false;
+                          section.focus({preventScroll:true});
+                          section.scrollIntoView({block:"start"});
+                        }} />
                       </article>
                     </li>
                   )}

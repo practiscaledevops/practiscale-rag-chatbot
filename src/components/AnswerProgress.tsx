@@ -1,5 +1,31 @@
 "use client";
 import {useEffect,useState} from "react";
+import {Check} from "lucide-react";
+import type {VerifiedScript} from "@/lib/answer-status";
+
+export function VerifiedScriptProgress({ready,onSelect}:{
+  ready:readonly VerifiedScript[];
+  onSelect:(number:number)=>void;
+}){
+  const total=ready[0]?.total;
+  if(!total)return null;
+  const verified=new Set(ready.map(script=>script.number));
+  // Keep navigation compact for long series. The full text stays in the thread.
+  const numbers=total<=12?Array.from({length:total},(_,i)=>i+1):ready.slice(-6).map(script=>script.number);
+  return <div className="mt-4 space-y-2 border-t border-border pt-3">
+    <p role="status" aria-live="polite" aria-atomic="true" aria-label="Script series progress" className="text-sm text-muted-foreground">
+      {verified.size} of {total} verified · {verified.size===total?"Saving in order…":"Working on the remaining scripts…"}
+    </p>
+    <div className="flex flex-wrap gap-1.5" role="group" aria-label="Jump to a verified script">
+      {numbers.map(n=><button key={n} type="button" disabled={!verified.has(n)}
+        aria-label={verified.has(n)?`Read verified script ${n}`:`Script ${n} pending`}
+        className="inline-flex min-h-8 items-center gap-1 rounded-full border border-border px-2.5 text-xs font-medium text-foreground enabled:hover:bg-accent/10 focus-visible:ring-2 focus-visible:ring-accent disabled:text-muted-foreground"
+        onClick={()=>onSelect(n)}>
+        {verified.has(n)&&<Check size={14} className="text-accent" aria-hidden />}Script {n}
+      </button>)}
+    </div>
+  </div>;
+}
 /** Series-only continuation status; stopped/finished turns never retain it. */
 export function StreamingSeriesProgress({busy,hasAnswerText,label,seriesProgress}:{busy:boolean;hasAnswerText:boolean;label:string|null;seriesProgress:boolean}){
  return busy&&hasAnswerText&&seriesProgress&&label?<p role="status" aria-live="polite" aria-label="Script series progress" className="mt-3 text-xs text-muted-foreground">{label}</p>:null;
