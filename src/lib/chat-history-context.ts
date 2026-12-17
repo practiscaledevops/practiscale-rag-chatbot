@@ -15,7 +15,7 @@ const ignored = new Set(["about", "after", "answer", "before", "could", "earlier
 
 type UserContext = { content: string; createdAt?: string };
 type Excerpt = UserContext & { role: "user" | "assistant"; citationIds?: string[] };
-export type EarlierChatContext = { userTurns?: UserContext[]; excerpts?: Excerpt[]; citationIds?: string[] };
+export type EarlierChatContext = { userTurns?: UserContext[]; excerpts?: Excerpt[]; citationIds?: string[]; firstUserBrief?: string };
 
 const citationPattern = /\[([a-f0-9]{8}(?:-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})?)\](?!\()/gi;
 
@@ -105,6 +105,12 @@ export function fitChatContext(transcript: BrainMessage[],options?:{assistantMax
   const latest = [...turns].reverse().find(message => message.role === "user")?.content.trim() ?? "";
   const legacy = fitMessagesForBrain(transcript,undefined,undefined,options);
   const hasSummary = !!legacy[0] && isConversationSummary(legacy[0]);
+  // Resolve an explicit reference before narrowing the model window. Never
+  // relabel the oldest surviving turn in a summarized thread as the first.
+  const first = turns[0];
+  const firstUserBrief = !hasSummary && first?.role==="user" && turns.length>1 &&
+    /\b(?:first|initial|original)\s+(?:user\s+)?(?:message|prompt|brief|request)\b/i.test(latest) &&
+    first.content.length<=4000 ? first.content.trim() : undefined;
   const messages = !broadHistory.test(latest) && legacy.length > RECENT_TURNS + Number(hasSummary)
     ? fitMessagesForBrain(transcript, RECENT_TURNS + Number(hasSummary),undefined,options)
     : legacy;
@@ -132,8 +138,9 @@ export function fitChatContext(transcript: BrainMessage[],options?:{assistantMax
     : [];
   return {
     messages,
-    ...(userTurns.length || excerpts.length || recentCitations.length ? {
+    ...(userTurns.length || excerpts.length || recentCitations.length || firstUserBrief ? {
       earlierContext: {
+        ...(firstUserBrief ? { firstUserBrief } : {}),
         ...(userTurns.length ? { userTurns } : {}),
         ...(excerpts.length ? { excerpts } : {}),
         ...(recentCitations.length ? { citationIds: recentCitations } : {}),

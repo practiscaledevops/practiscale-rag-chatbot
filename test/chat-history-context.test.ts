@@ -12,6 +12,16 @@ const filler = Array.from({ length: 36 }, (_, i) => [
 ]).flat();
 
 describe("compact chat requests", () => {
+  it("retains the exact first user brief for an explicit follow-up beyond the model window",()=>{
+    const first=turn('Use the project title "Willow" for home care training.');
+    const edit=turn("Rewrite the hook of script 2. Keep the label from my first message.");
+    const prior=[first,answer("A draft"),...filler];
+    expect(fitChatContext([...prior,edit]).earlierContext?.firstUserBrief).toBe(first.content);
+    expect(fitChatContext([...prior,turn("Rewrite script 2.")]).earlierContext?.firstUserBrief).toBeUndefined();
+    expect(fitChatContext([answer("Unrelated title"),edit]).earlierContext?.firstUserBrief).toBeUndefined();
+    expect(fitChatContext([turn("x".repeat(4001)),edit]).earlierContext?.firstUserBrief).toBeUndefined();
+    expect(fitChatContext([edit]).earlierContext?.firstUserBrief).toBeUndefined();
+  });
   it.each(["give me 10 youtube video scripts of 5 5 minutes", "give me ht", "Top 3 in plain English"])(
     "keeps the original call selection past the twelve-turn window for %s", latest => {
       const first = turn("concerns, and pain points of the clients, from home care niche, Last 10 calls.");
